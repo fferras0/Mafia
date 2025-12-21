@@ -2148,6 +2148,7 @@ function joinLobby(code) {
         }
 
         // تحديث زر البدء للمضيف
+// تحديث زر البدء للمضيف + بدء تلقائي
         if (isHost) {
             const startBtn = document.getElementById('btn-start-game');
             const allReady = playersArray.every(([_, p]) => p.ready);
@@ -2155,6 +2156,25 @@ function joinLobby(code) {
             if (playersArray.length >= 3 && allReady) {
                 startBtn.disabled = false;
                 startBtn.textContent = `🚀 بدء اللعبة (${playersArray.length} لاعبين جاهزين)`;
+                
+                // ✅ بدء تلقائي بعد 2 ثانية
+                if(!roomData.autoStartScheduled) {
+                    update(ref(realtimeDB, `rooms/${code}`), { 
+                        autoStartScheduled: true 
+                    });
+                    
+                    setTimeout(async () => {
+                        const checkSnapshot = await get(ref(realtimeDB, `rooms/${code}`));
+                        if(checkSnapshot.exists()) {
+                            const checkData = checkSnapshot.val();
+                            const stillAllReady = Object.values(checkData.players || {}).every(p => p.ready);
+                            
+                            if(stillAllReady && checkData.status === 'waiting') {
+                                window.startGame();
+                            }
+                        }
+                    }, 2000);
+                }
             } else {
                 startBtn.disabled = true;
                 const notReadyCount = playersArray.filter(([_, p]) => !p.ready).length;
@@ -2162,6 +2182,13 @@ function joinLobby(code) {
                     startBtn.textContent = `بحاجة لـ ${3 - playersArray.length} لاعبين إضافيين`;
                 } else {
                     startBtn.textContent = `بانتظار ${notReadyCount} لاعبين...`;
+                }
+                
+                // إلغاء البدء التلقائي إذا ألغى أحد الجاهزية
+                if(roomData.autoStartScheduled) {
+                    update(ref(realtimeDB, `rooms/${code}`), { 
+                        autoStartScheduled: false 
+                    });
                 }
             }
         }
