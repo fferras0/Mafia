@@ -1719,49 +1719,87 @@ async function loadAvailableRooms() {
         }
     });
 }
+function joinLobby(code) {
+    showRoomScreen('lobby-screen');
+    document.getElementById('lobby-code').textContent = code;
 
-window.joinRoom = async function() {
-    if (!currentUser) return;
-
-    const code = document.getElementById('room-code-input').value.trim().toUpperCase();
+    const roomRef = ref(realtimeDB, `rooms/${code}`);
     
-    if (!code) {
-        showModal("خطأ", "أدخل كود الغرفة", "error");
-        return;
-    }
-
-    try {
-        const roomRef = ref(realtimeDB, `rooms/${code}`);
-        const snapshot = await get(roomRef);
-
+    // إلغاء المستمع السابق إن وجد
+    if (roomListener) roomListener();
+    
+    // الاستماع لتحديثات الغرفة
+    roomListener = onValue(roomRef, (snapshot) => {
         if (!snapshot.exists()) {
-            showModal("خطأ", "الغرفة غير موجودة", "error");
+            showModal("تنبيه", "تم حذف الغرفة", "error");
+            window.leaveRoom();
             return;
         }
 
         const roomData = snapshot.val();
+        document.getElementById('lobby-room-name').textContent = roomData.name;
+
+        const playersList = document.getElementById('players-list');
+        const playersCount = document.getElementById('players-count');
         
-        if (roomData.status !== 'waiting') {
-            showModal("خطأ", "اللعبة بدأت بالفعل", "error");
-            return;
+        const players = roomData.players || {};
+        const playersArray = Object.entries(players);
+        
+        playersCount.textContent = playersArray.length;
+        
+        playersList.innerHTML = playersArray.map(([uid, player]) => `
+            <div class="player-item">
+                <span>${player.isHost ? '👑 ' : '👤 '}${player.name}</span>
+                ${uid === currentUser.uid ? '<span style="color: var(--accent-gold);">أنت</span>' : ''}
+            </div>
+        `).join('');
+
+        // إظهار أزرار التحكم للمضيف
+        if (isHost) {
+            document.getElementById('host-controls').classList.remove('hidden');
+            const startBtn = document.getElementById('btn-start-game');
+            
+            if (playersArray.length >= 3) {
+                startBtn.disabled = false;
+                startBtn.textContent = `🚀 بدء اللعبة (${playersArray.length} لاعبين)`;
+            } else {
+                startBtn.disabled = true;
+                startBtn.textContent = `بحاجة لـ ${3 - playersArray.length} لاعبين إضافيين`;
+            }
         }
+        
+        // الاستماع لحالة "كشف الأدوار"
+        if (roomData.status === 'revealing') {
+            const myData = roomData.players[currentUser.uid];
+            if (myData && myData.role) {
+                showMyRoleOnly(myData);
+            }
+        }
+    });
+}
 
-        const playerRef = ref(realtimeDB, `rooms/${code}/players/${currentUser.uid}`);
-        await set(playerRef, {
-            name: currentUser.displayName || 'لاعب',
-            isHost: false,
-            joinedAt: serverTimestamp()
-        });
-
-        onDisconnect(playerRef).remove();
-
-        currentRoom = code;
-        isHost = false;
-        joinLobby(code);
-    } catch (error) {
-        showModal("خطأ", error.message, "error");
-    }
-};
+// دالة عرض الدور للاعب (يجب أن تكون خارج joinLobby)
+function showMyRoleOnly(player) {
+    showScreen('reveal-screen');
+    const card = document.getElementById('role-flip-card');
+    card.classList.remove('flipped');
+    
+    document.getElementById('reveal-title').innerText = player.name;
+    document.getElementById('reveal-avatar').src = player.avatar || 'https://api.dicebear.com/9.x/adventurer/svg?seed=guest';
+    
+    document.getElementById('role-text').innerText = player.role;
+    document.getElementById('role-text').style.color = getRoleColor(player.role);
+    
+    const container = document.getElementById('reveal-action-container');
+    container.innerHTML = `
+        <button class="hold-btn btn-green" 
+                onmousedown="startHold(this, event, () => document.getElementById('role-flip-card').classList.add('flipped'))"
+                ontouchstart="startHold(this, event, () => document.getElementById('role-flip-card').classList.add('flipped'))">
+            <div class="fill-bar"></div>
+            <span style="position:relative; z-index:2;">🔓 اضغط مطولاً لرؤية دورك</span>
+        </button>
+    `;
+}
     showRoomScreen('lobby-screen');
     
     document.getElementById('lobby-code').textContent = code;
