@@ -1698,6 +1698,7 @@ window.createRoom = async function() {
                 [currentUser.uid]: {
                     name: currentUser.displayName || 'لاعب',
                     isHost: true,
+                    ready: true,
                     joinedAt: serverTimestamp()
                 }
             }
