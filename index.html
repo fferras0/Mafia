@@ -948,20 +948,21 @@
 
    // داخل السكريبت (Module)
 window.finalizeRolesAndStart = async function() {
+    // التأكد من صحة توزيع الأعداد
     if (!calcCitizens()) { 
         showModal("تنبيه", "عدد الأدوار أكبر من عدد اللاعبين!", "error"); 
         return; 
     }
 
-    // منطق توزيع الأدوار التقليدي
+    // تجميع الأدوار في مصفوفة
     let roles = [];
-    const mafiaCount = parseInt(document.getElementById('num-mafia').value);
-    const docCount = parseInt(document.getElementById('num-doc').value);
-    const detCount = parseInt(document.getElementById('num-det').value);
-    const sniperCount = parseInt(document.getElementById('num-sniper').value);
-    const jesterCount = parseInt(document.getElementById('num-jester').value);
-    const mayorCount = parseInt(document.getElementById('num-mayor').value);
-    const citCount = parseInt(document.getElementById('num-citizen').innerText);
+    const mafiaCount = parseInt(document.getElementById('num-mafia').value) || 0;
+    const docCount = parseInt(document.getElementById('num-doc').value) || 0;
+    const detCount = parseInt(document.getElementById('num-det').value) || 0;
+    const sniperCount = parseInt(document.getElementById('num-sniper').value) || 0;
+    const jesterCount = parseInt(document.getElementById('num-jester').value) || 0;
+    const mayorCount = parseInt(document.getElementById('num-mayor').value) || 0;
+    const citCount = parseInt(document.getElementById('num-citizen').innerText) || 0;
 
     for(let i=0; i<mafiaCount; i++) roles.push('مافيا');
     for(let i=0; i<docCount; i++) roles.push('طبيب');
@@ -970,21 +971,28 @@ window.finalizeRolesAndStart = async function() {
     for(let i=0; i<jesterCount; i++) roles.push('مهرج');
     for(let i=0; i<mayorCount; i++) roles.push('عمدة');
     for(let i=0; i<citCount; i++) roles.push('مواطن');
+
+    // خلط الأدوار عشوائياً
     roles.sort(() => Math.random() - 0.5);
 
-    // إذا كنا في غرفة أونلاين، نرفع الأدوار لكل UID
     if (currentRoom && isHost) {
+        // حالة الأونلاين: رفع الأدوار لكل لاعب عبر الـ UID
         const updates = {};
         players.forEach((p, i) => {
             p.role = roles[i];
-            // نحدث دور كل لاعب بناءً على الـ UID الخاص به في Firebase
             updates[`rooms/${currentRoom}/players/${p.uid}/role`] = roles[i];
         });
-        // نغير حالة الغرفة لتبدأ مرحلة "الكشف" عند الجميع
+        // تغيير حالة الغرفة لإجبار أجهزة اللاعبين على الانتقال لشاشة الكشف
         updates[`rooms/${currentRoom}/status`] = 'revealing';
-        await update(ref(realtimeDB), updates);
+        
+        try {
+            await update(ref(realtimeDB), updates);
+            addLog("📢 تم توزيع المهام السرية.");
+        } catch (e) {
+            showModal("خطأ", "فشل في رفع الأدوار: " + e.message, "error");
+        }
     } else {
-        // اللعب المحلي (بدون إنترنت)
+        // حالة الأوفلاين: المنطق التقليدي
         players.forEach((p, i) => p.role = roles[i]);
         turnIndex = 0;
         roomTransition(null, '🎭 اختيار المظاهر', () => { prepareAvatarSelection(); });
@@ -1756,27 +1764,42 @@ window.joinRoom = async function() {
 };
 
 function joinLobby(code) {
-    // أضف هذا الجزء داخل دالة joinLobby أو في مستمع الغرفة العام
-onValue(ref(realtimeDB, `rooms/${code}`), (snapshot) => {
-    const data = snapshot.val();
-    if (!data) return;
-
-    // إذا تغيرت الحالة إلى كشف الأدوار
-    if (data.status === 'revealing') {
-        const myData = data.players[currentUser.uid];
-        if (myData && myData.role) {
-            // تحديث بيانات اللاعب محلياً بالدور القادم من السيرفر
-            const myPlayerObject = {
-                name: myData.name,
-                role: myData.role,
-                avatar: savedAvatars[myData.name] || null
-            };
-            
-            // عرض شاشة الكشف لهذا اللاعب فقط بدوره هو
-            showMyRoleOnly(myPlayerObject);
-        }
+ // أضف هذا الجزء داخل دالة joinLobby (تحت المستمع الموجود للغرفة)
+onValue(ref(realtimeDB, `rooms/${code}/status`), (snapshot) => {
+    const status = snapshot.val();
+    if (status === 'revealing') {
+        // جلب بيانات اللاعب الحالي من Firebase
+        get(ref(realtimeDB, `rooms/${currentRoom}/players/${currentUser.uid}`)).then((snap) => {
+            const myData = snap.val();
+            if (myData && myData.role) {
+                showMyRoleOnly(myData);
+            }
+        });
     }
 });
+function showMyRoleOnly(myData) {
+    showScreen('reveal-screen');
+    const card = document.getElementById('role-flip-card');
+    card.classList.remove('flipped');
+    
+    // تحديث الواجهة ببيانات اللاعب
+    document.getElementById('reveal-title').innerText = myData.name;
+    document.getElementById('reveal-avatar').src = savedAvatars[myData.name] || `https://api.dicebear.com/9.x/adventurer/svg?seed=${myData.name}`;
+    document.getElementById('role-text').innerText = myData.role;
+    document.getElementById('role-text').style.color = getRoleColor(myData.role);
+    
+    // إعداد زر الكشف الخاص باللاعب
+    const container = document.getElementById('reveal-action-container');
+    container.innerHTML = `
+        <button class="hold-btn btn-green" 
+                onmousedown="startHold(this, event, () => document.getElementById('role-flip-card').classList.add('flipped'))"
+                ontouchstart="startHold(this, event, () => document.getElementById('role-flip-card').classList.add('flipped'))">
+            <div class="fill-bar"></div>
+            <span style="position:relative; z-index:2;">🔓 اضغط مطولاً لرؤية دورك السري</span>
+        </button>
+    `;
+    renderAllEmojis(container);
+}
 
 function showMyRoleOnly(player) {
     showScreen('reveal-screen');
