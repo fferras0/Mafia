@@ -2009,12 +2009,11 @@ window.markPlayerReady = async function() {
     if(!currentRoom || !currentUser) return;
     
     try {
-        // تحديث حالة الجاهزية
-        await update(ref(realtimeDB, `rooms/${currentRoom}/waitingForReveals/${currentUser.uid}`), true);
+        // ✅ استخدم set بدلاً من update للقيم البسيطة
+        await set(ref(realtimeDB, `rooms/${currentRoom}/waitingForReveals/${currentUser.uid}`), true);
         
         showModal("تم التأكيد", "تم تسجيل جاهزيتك. انتظر باقي اللاعبين...", "success");
         
-        // تعطيل الزر
         const container = document.getElementById('reveal-action-container');
         container.innerHTML = `
             <button class="btn-outline" disabled>
@@ -2022,7 +2021,6 @@ window.markPlayerReady = async function() {
             </button>
         `;
         
-        // بدء الاستماع لحالة اللعبة
         listenForGameStart();
         
     } catch(error) {
@@ -2343,9 +2341,10 @@ async function confirmOnlineAction(roomData, myData) {
                 `اللاعب <b>${targetData.name}</b> هو: ${isMafia ? '<span style="color:red">مافيا 😈</span>' : '<span style="color:green">بريء ✅</span>'}`, 
                 "info");
         }
-    } else if(roomData.phase === 'day') {
+} else if(roomData.phase === 'day') {
         const voteWeight = myData.role === 'عمدة' ? 2 : 1;
-        await update(ref(realtimeDB, `rooms/${currentRoom}/dayVotes/${selectedPlayerId}`), voteWeight);
+        // ✅ استخدم set بدلاً من update
+        await set(ref(realtimeDB, `rooms/${currentRoom}/dayVotes/${selectedPlayerId}`), voteWeight);
     }
     
     // الانتقال للاعب التالي
