@@ -971,21 +971,28 @@ window.finalizeRolesAndStart = async function() {
 
     roles.sort(() => Math.random() - 0.5);
 
-    if (currentRoom && isHost) {
-        const updates = {};
-        players.forEach((p, i) => {
+if (currentRoom && isHost) {
+    try {
+        // تحديث الأدوار لكل لاعب
+        const updatePromises = players.map((p, i) => {
             p.role = roles[i];
-            updates[`rooms/${currentRoom}/players/${p.uid}/role`] = roles[i];
+            return update(ref(realtimeDB, `rooms/${currentRoom}/players/${p.uid}`), {
+                role: roles[i]
+            });
         });
-        updates[`rooms/${currentRoom}/status`] = 'revealing';
         
-        try {
-            await update(ref(realtimeDB), updates);
-            addLog("📢 تم توزيع المهام السرية.");
-        } catch (e) {
-            showModal("خطأ", "فشل في رفع الأدوار: " + e.message, "error");
-        }
-    } else {
+        await Promise.all(updatePromises);
+        
+        // تحديث حالة الغرفة
+        await update(ref(realtimeDB, `rooms/${currentRoom}`), {
+            status: 'revealing'
+        });
+        
+        addLog("📢 تم توزيع المهام السرية.");
+    } catch (e) {
+        showModal("خطأ", "فشل في رفع الأدوار: " + e.message, "error");
+    }
+} else {
         players.forEach((p, i) => p.role = roles[i]);
         turnIndex = 0;
         roomTransition(null, '🎭 اختيار المظاهر', () => { prepareAvatarSelection(); });
@@ -1755,66 +1762,6 @@ window.joinRoom = async function() {
         showModal("خطأ", error.message, "error");
     }
 };
-
-function joinLobby(code) {
-    showRoomScreen('lobby-screen');
-    document.getElementById('lobby-code').textContent = code;
-    const roomRef = ref(realtimeDB, `rooms/${code}`);
-    
-    if (roomListener) roomListener();
-    
-    roomListener = onValue(roomRef, (snapshot) => {
-        const roomData = snapshot.val();
-        if (!roomData) return;
-
-        // تحديث قائمة اللاعبين
-        const playersList = document.getElementById('players-list');
-        const playersArray = Object.entries(roomData.players || {});
-        document.getElementById('players-count').textContent = playersArray.length;
-        playersList.innerHTML = playersArray.map(([uid, p]) => `
-            <div class="player-item">
-                <span>${p.isHost ? '👑 ' : '👤 '}${p.name}</span>
-                ${uid === currentUser.uid ? '<span style="color: var(--accent-gold);">أنت</span>' : ''}
-            </div>
-        `).join('');
-
-        // التحكم في زر البدء للمضيف
-        if (isHost) {
-            document.getElementById('host-controls').classList.remove('hidden');
-            const btn = document.getElementById('btn-start-game');
-            btn.disabled = playersArray.length < 3;
-        }
-
-        // الاستماع لحالة "كشف الأدوار"
-        if (roomData.status === 'revealing') {
-            const myData = roomData.players[currentUser.uid];
-            if (myData && myData.role) showMyRoleOnly(myData);
-        }
-    });
-}
-function showMyRoleOnly(player) {
-    showScreen('reveal-screen');
-    const card = document.getElementById('role-flip-card');
-    card.classList.remove('flipped');
-    
-    document.getElementById('reveal-title').innerText = player.name;
-    document.getElementById('reveal-avatar').src = player.avatar || 'https://api.dicebear.com/9.x/adventurer/svg?seed=guest';
-    
-    // إعداد محتوى الكارت بالدور الخاص باللاعب فقط
-    document.getElementById('role-text').innerText = player.role;
-    document.getElementById('role-text').style.color = getRoleColor(player.role);
-    
-    // تحديث زر الضغط المطول ليعمل لهذا اللاعب فقط
-    const container = document.getElementById('reveal-action-container');
-    container.innerHTML = `
-        <button class="hold-btn btn-green" 
-                onmousedown="startHold(this, event, () => document.getElementById('role-flip-card').classList.add('flipped'))"
-                ontouchstart="startHold(this, event, () => document.getElementById('role-flip-card').classList.add('flipped'))">
-            <div class="fill-bar"></div>
-            <span style="position:relative; z-index:2;">🔓 اضغط مطولاً لرؤية دورك</span>
-        </button>
-    `;
-}
     showRoomScreen('lobby-screen');
     
     document.getElementById('lobby-code').textContent = code;
