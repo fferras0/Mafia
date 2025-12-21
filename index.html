@@ -4,116 +4,98 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <title>Mafia 3D - Ultimate Edition</title>
-
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    
     <link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;700;900&display=swap" rel="stylesheet">
     <script src="https://cdn.jsdelivr.net/gh/twitter/twemoji@14.0.2/dist/twemoji.min.js" crossorigin="anonymous"></script>
 
     <style>
-        /* المتغيرات الأساسية والتنسيق العام */
+        /* التنسيقات الأساسية لنظام الغرف */
         :root {
             --font-main: 'Tajawal', sans-serif;
             --bg-dark: #050308;
             --glass-bg: rgba(10, 10, 10, 0.9);
-            --glass-border: rgba(255, 255, 255, 0.1);
-            --text-color: #e0e0e0;
-            --accent-gold: #ffd700;
-            --accent-night: #00d2ff;
-            --mafia-red: #ff2e63;
-            --success-green: #08d9d6;
-            --grad-blue: linear-gradient(135deg, #00d2ff, #3a7bd5);
+            --gold: #ffd700;
+            --blue: #00d2ff;
+            --red: #ff2e63;
+            --green: #08d9d6;
         }
 
-        * { box-sizing: border-box; outline: none; user-select: none; -webkit-tap-highlight-color: transparent; }
-        body { margin: 0; min-height: 100vh; font-family: var(--font-main); color: var(--text-color); background-color: var(--bg-dark); overflow-x: hidden; }
-
-        .container {
-            width: 95%; max-width: 480px; margin: 20px auto;
-            background: var(--glass-bg); border: 1px solid var(--glass-border);
-            border-radius: 24px; padding: 25px; box-shadow: 0 16px 40px rgba(0,0,0,0.8);
+        body {
+            margin: 0;
+            font-family: var(--font-main);
+            background: radial-gradient(circle at 15% -10%, #3a1c71 0, #0b0510 40%, #020308 80%);
+            color: #e0e0e0;
+            min-height: 100vh;
         }
 
-        h1 { text-align: center; font-size: 2.6rem; font-weight: 900; letter-spacing: 2px; color: #fff; margin-bottom: 20px; }
-        h3 { color: var(--accent-gold); text-align: center; margin-bottom: 15px; }
+        .container-online {
+            width: 95%;
+            max-width: 480px;
+            margin: 40px auto;
+            background: var(--glass-bg);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            border-radius: 24px;
+            padding: 25px;
+            box-shadow: 0 16px 40px rgba(0,0,0,0.8);
+        }
+
+        h1 { text-align: center; color: #fff; font-size: 2.6rem; margin-bottom: 20px; }
+        .hidden { display: none !important; }
 
         input {
-            width: 100%; padding: 16px; background: rgba(0,0,0,0.4);
-            border: 2px solid rgba(255,255,255,0.05); border-radius: 12px; color: #fff;
-            font-family: var(--font-main); text-align: center; margin-bottom: 15px;
+            width: 100%; padding: 16px; margin-bottom: 15px;
+            background: rgba(0,0,0,0.4); border: 2px solid rgba(255,255,255,0.05);
+            border-radius: 12px; color: #fff; text-align: center;
         }
 
         button {
             width: 100%; padding: 16px; border: none; border-radius: 12px;
-            font-family: var(--font-main); font-size: 1.1rem; font-weight: 900;
-            cursor: pointer; background: var(--grad-blue); color: #fff; margin-bottom: 12px;
-            transition: 0.2s;
+            font-weight: 900; cursor: pointer; color: #fff; margin-bottom: 12px;
+            background: linear-gradient(135deg, var(--blue), #3a7bd5);
         }
-        button:active { transform: scale(0.98); }
-        .btn-green { background: linear-gradient(135deg, #08d9d6, #11998e); }
-        .btn-red { background: linear-gradient(135deg, #ff2e63, #bf1a2f); }
-        .btn-outline { background: transparent; border: 2px solid rgba(255,255,255,0.15); color: #fff; }
-
-        .hidden { display: none !important; }
-
-        /* تنسيق الغرف */
-        .room-item {
-            background: rgba(15,23,42,0.7); padding: 12px; border-radius: 10px;
-            margin-bottom: 8px; border: 1px solid rgba(148,163,184,0.4);
-            display: flex; justify-content: space-between; align-items: center; cursor: pointer;
-        }
-
-        /* الخلفية المتحركة */
-        #canvas-bg { position: fixed; inset: 0; z-index: -1; background: radial-gradient(circle at 15% -10%, #3a1c71 0, #0b0510 40%, #020308 80%); }
+        
+        .btn-green { background: linear-gradient(135deg, var(--green), #11998e); }
+        .btn-outline { background: transparent; border: 2px solid rgba(255,255,255,0.15); }
     </style>
 </head>
 <body>
 
-<div id="canvas-bg"></div>
-
-<div id="auth-screen" class="container">
-    <h1>MAFIA 3D</h1>
-    <h3>تسجيل الدخول</h3>
-    <div class="card-box">
+<div id="room-system-section">
+    <div id="auth-screen" class="container-online">
+        <h1>🎮 MAFIA 3D</h1>
+        <h3 style="color: var(--gold); text-align: center;">نظام الغرف عبر الإنترنت</h3>
         <input type="text" id="auth-username" placeholder="اسم المستخدم">
         <input type="email" id="auth-email" placeholder="البريد الإلكتروني">
         <input type="password" id="auth-password" placeholder="كلمة المرور">
         <button id="btn-signin" class="btn-green">دخول</button>
-        <button id="btn-signup" class="btn-outline">إنشاء حساب جديد</button>
-        <button id="btn-guest" class="btn-outline" style="border-style: dashed;">👤 دخول كضيف</button>
+        <button id="btn-signup" class="btn-outline">إنشاء حساب</button>
+        <button id="btn-guest" class="btn-outline">👤 دخول كضيف</button>
+    </div>
+
+    <div id="room-select-screen" class="container-online hidden">
+        <h1>🎮 MAFIA 3D</h1>
+        <h3>مرحباً <span id="username-display" style="color: var(--gold);">--</span></h3>
+        <button onclick="showCreateRoom()" class="btn-green">🏠 إنشاء غرفة</button>
+        <button onclick="showJoinRoom()">🚪 انضم لغرفة</button>
+        <button id="btn-logout" class="btn-outline" style="color: var(--red);">تسجيل خروج</button>
     </div>
 </div>
 
-<div id="mode-select-screen" class="container hidden">
-    <h1>MAFIA 3D</h1>
-    <h3>مرحباً <span id="display-name" style="color: var(--accent-gold);">--</span></h3>
-    <div class="card-box">
-        <button onclick="startLocalGame()" class="btn-green">📱 لعب محلي (جهاز واحد)</button>
-        <button onclick="showOnlineRooms()" class="btn-outline">🌐 لعب أونلاين (غرف)</button>
-        <button id="btn-logout" class="btn-red" style="margin-top: 20px;">تسجيل خروج</button>
-    </div>
-</div>
+<hr style="border: 1px solid rgba(255,215,0,0.2); margin: 50px 0;">
 
-<div id="online-lobby-screen" class="container hidden">
-    <h3>🌐 الغرف المتاحة</h3>
-    <button onclick="showCreateRoom()" class="btn-green">🏠 إنشاء غرفة جديدة</button>
-    <div id="rooms-list" style="margin-top: 15px;"></div>
-    <button onclick="backToModeSelect()" class="btn-outline">رجوع</button>
-</div>
-
-<div id="local-game-container" class="hidden">
-    <div class="container">
-        <h1>MAFIA 3D</h1>
-        <p style="text-align: center;">جاري تحضير اللعبة المحلية...</p>
-        <button onclick="location.reload()">العودة للرئيسية</button>
+<div id="original-game-section">
+    <div style="text-align: center;">
+        <h2 style="color: var(--gold);">اللعبة الأصلية (اللعب المحلي)</h2>
+        <p>موجودة أسفل شاشة الغرف</p>
     </div>
 </div>
 
 <script type="module">
-    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
-    import { getAuth, onAuthStateChanged, signOut, signInWithEmailAndPassword, createUserWithEmailAndPassword, updateProfile, signInAnonymously } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-auth.js";
-    import { getDatabase, ref, set, get, onValue } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-database.js";
+    import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js';
+    import { getAuth, onAuthStateChanged } from 'https://www.gstatic.com/firebasejs/10.7.1/firebase-auth.js';
+    import { getDatabase, ref, set, onValue } from 'https://www.gstatic.com/firebasejs/10.7.1/firebase-database.js';
 
+    // إعدادات Firebase الخاصة بك
     const firebaseConfig = {
         apiKey: "AIzaSyDAhfbhww30v-6gAY8-u3eL7pe6mfFp1bc",
         authDomain: "mafia-e9c1b.firebaseapp.com",
@@ -126,55 +108,14 @@
     const auth = getAuth(app);
     const db = getDatabase(app);
 
-    // التحقق من حالة المستخدم
+    // التحقق من حالة المستخدم لإظهار شاشة اختيار الغرف
     onAuthStateChanged(auth, (user) => {
         if (user) {
             document.getElementById('auth-screen').classList.add('hidden');
-            document.getElementById('mode-select-screen').classList.remove('hidden');
-            document.getElementById('display-name').innerText = user.displayName || "لاعب";
-        } else {
-            document.getElementById('auth-screen').classList.remove('hidden');
-            document.getElementById('mode-select-screen').classList.add('hidden');
+            document.getElementById('room-select-screen').classList.remove('hidden');
+            document.getElementById('username-display').textContent = user.displayName || "لاعب";
         }
     });
-
-    // وظائف الانتقال
-    window.startLocalGame = () => {
-        document.getElementById('mode-select-screen').classList.add('hidden');
-        document.getElementById('local-game-container').classList.remove('hidden');
-    };
-
-    window.showOnlineRooms = () => {
-        document.getElementById('mode-select-screen').classList.add('hidden');
-        document.getElementById('online-lobby-screen').classList.remove('hidden');
-        loadRooms();
-    };
-
-    window.backToModeSelect = () => {
-        document.getElementById('online-lobby-screen').classList.add('hidden');
-        document.getElementById('mode-select-screen').classList.remove('hidden');
-    };
-
-    async function loadRooms() {
-        const roomsRef = ref(db, 'rooms');
-        const snapshot = await get(roomsRef);
-        const list = document.getElementById('rooms-list');
-        list.innerHTML = '';
-        if (snapshot.exists()) {
-            Object.values(snapshot.val()).forEach(room => {
-                list.innerHTML += `<div class="room-item">
-                    <span>🏠 ${room.name}</span>
-                    <button style="width:auto; padding:5px 15px; margin:0;" onclick="joinRoom('${room.code}')">دخول</button>
-                </div>`;
-            });
-        } else {
-            list.innerHTML = '<p style="text-align:center; color:#777;">لا توجد غرف حالياً</p>';
-        }
-    }
-
-    document.getElementById('btn-logout').addEventListener('click', () => signOut(auth));
-
-    // يمكنك إضافة باقي منطق الـ Sign up والـ Sign in هنا كما في الكود السابق
 </script>
 
 </body>
