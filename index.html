@@ -2385,19 +2385,53 @@ async function checkAllRevealed() {
     if(snapshot.exists()) {
         const roomData = snapshot.val();
         const reveals = roomData.waitingForReveals || {};
+        const playersArray = Object.keys(roomData.players || {});
         
-        const allRevealed = Object.values(reveals).every(revealed => revealed === true);
+        const allRevealed = playersArray.every(uid => reveals[uid] === true);
         
-        if(allRevealed) {
-            // إظهار زر البدء للمضيف فقط
+        if(allRevealed && !roomData.autoGameStartScheduled) {
+            // ✅ تفعيل البدء التلقائي
+            await update(roomRef, { autoGameStartScheduled: true });
+            
+            // عرض العداد للمضيف
             if(isHost) {
                 const container = document.getElementById('reveal-action-container');
+                let countdown = 3;
+                
                 container.innerHTML = `
-                    <button class="btn-green" onclick="startGameplayAsHost()">
-                        🚀 بدء اللعبة (جميع اللاعبين جاهزون)
-                    </button>
+                    <div style="text-align:center; color:#ffd700; font-size:1.3rem; margin-top:15px; font-weight:bold;">
+                        🚀 بدء اللعبة خلال <span id="reveal-countdown" style="color:#ff2e63; font-size:1.8rem;">${countdown}</span> ثانية...
+                    </div>
                 `;
+                
+                const countdownInterval = setInterval(() => {
+                    countdown--;
+                    const countdownEl = document.getElementById('reveal-countdown');
+                    if(countdownEl && countdown > 0) {
+                        countdownEl.textContent = countdown;
+                    } else {
+                        clearInterval(countdownInterval);
+                        if(countdownEl) {
+                            countdownEl.parentElement.innerHTML = '⚡ جاري البدء...';
+                        }
+                    }
+                }, 1000);
             }
+            
+            // بدء اللعبة بعد 3 ثواني
+            setTimeout(async () => {
+                const checkSnapshot = await get(roomRef);
+                if(checkSnapshot.exists()) {
+                    const checkData = checkSnapshot.val();
+                    const stillAllReady = playersArray.every(uid => 
+                        checkData.waitingForReveals?.[uid] === true
+                    );
+                    
+                    if(stillAllReady && checkData.status === 'revealing' && isHost) {
+                        window.startGameplayAsHost();
+                    }
+                }
+            }, 3000);
         }
     }
 }
