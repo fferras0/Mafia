@@ -1,19 +1,7 @@
 <!DOCTYPE html>
 <html lang="ar" dir="rtl">
 <head>
-     // ========================================
-// أضف هذا السطر بعد import Firestore مباشرة
-// ========================================
-
-import { 
-    getDatabase, ref, set, get, onValue, 
-    remove, update, onDisconnect, serverTimestamp 
-} from 'https://www.gstatic.com/firebasejs/10.7.1/firebase-database.js';
-
-// ========================================
-// الآن يمكن استخدام:
-// const realtimeDB = getDatabase(app);
-// ========================================
+ 
     <meta name="viewport"
           content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <title>Mafia 3D</title>
@@ -750,6 +738,7 @@ import {
 </div>
 
 <script>
+    
     function detectMobileLayout() {
         if (window.innerWidth <= 768) { document.body.classList.add('is-mobile'); }
         else { document.body.classList.remove('is-mobile'); }
@@ -1506,6 +1495,10 @@ import {
 
 <!-- Firebase SDK Logic - القسم المُصحّح -->
 <script type="module">
+    import { 
+    getDatabase, ref, set, get, onValue, 
+    remove, update, onDisconnect, serverTimestamp 
+} from 'https://www.gstatic.com/firebasejs/10.7.1/firebase-database.js';
     import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
     
     // Auth imports
