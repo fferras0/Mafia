@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html lang="ar" dir="rtl">
 <head>
+    
     <meta charset="UTF-8">
     <meta name="viewport"
           content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
@@ -367,7 +368,121 @@
     </style>
 </head>
 <body>
+<!-- ====================================== -->
+<!-- إضف هذا الكود في HTML قبل div#auth-container -->
+<!-- ====================================== -->
 
+<!-- شاشة اختيار الغرفة (تظهر بعد تسجيل الدخول) -->
+<div id="room-select-screen" class="container hidden" style="z-index: 2000;">
+    <div class="made-by-tag">Made By Feras</div>
+    <h1>MAFIA 3D</h1>
+    <h3>مرحباً <span id="username-display" style="color: var(--accent-gold);">--</span></h3>
+    
+    <div class="card-box">
+        <button onclick="showCreateRoom()" class="btn-green">🏠 إنشاء غرفة</button>
+        <button onclick="showJoinRoom()">🚪 انضم لغرفة</button>
+        <button onclick="playOffline()" class="btn-outline">📱 لعب بدون إنترنت</button>
+        <button id="btn-logout-room" class="btn-outline" style="border-color: #ff4757; color: #ff4757; margin-top: 20px; padding: 10px;">
+            تسجيل خروج
+        </button>
+    </div>
+</div>
+
+<!-- شاشة إنشاء الغرفة -->
+<div id="create-room-screen" class="container hidden" style="z-index: 2000;">
+    <div class="made-by-tag">Made By Feras</div>
+    <h1>MAFIA 3D</h1>
+    <h3>🏠 إنشاء غرفة</h3>
+    
+    <div class="card-box" style="text-align: center;">
+        <div style="font-size: 2.5rem; color: var(--accent-gold); margin: 20px 0;">
+            <span id="generated-code">----</span>
+        </div>
+        <p style="color: #aaa;">كود الغرفة</p>
+    </div>
+    
+    <input type="text" id="room-name" placeholder="اسم الغرفة (اختياري)">
+    
+    <button onclick="createRoom()" class="btn-green">✅ إنشاء</button>
+    <button onclick="backToRoomSelect()" class="btn-outline">رجوع</button>
+</div>
+
+<!-- شاشة الانضمام للغرفة -->
+<div id="join-room-screen" class="container hidden" style="z-index: 2000;">
+    <div class="made-by-tag">Made By Feras</div>
+    <h1>MAFIA 3D</h1>
+    <h3>🚪 انضم لغرفة</h3>
+    
+    <input type="text" id="room-code-input" placeholder="أدخل كود الغرفة" 
+           style="text-transform: uppercase; font-size: 1.5rem; letter-spacing: 3px;" maxlength="6">
+    
+    <button onclick="joinRoom()" class="btn-green">دخول</button>
+    <button onclick="backToRoomSelect()" class="btn-outline">رجوع</button>
+    
+    <h4 style="margin-top: 30px; color: #fff;">الغرف المتاحة</h4>
+    <div id="rooms-list" class="card-box" style="max-height: 200px; overflow-y: auto;"></div>
+</div>
+
+<!-- شاشة صالة الانتظار -->
+<div id="lobby-screen" class="container hidden" style="z-index: 2000;">
+    <div class="made-by-tag">Made By Feras</div>
+    <h1>MAFIA 3D</h1>
+    <h3>⏳ صالة الانتظار</h3>
+    
+    <div class="card-box" style="text-align: center;">
+        <div style="font-size: 2rem; color: var(--accent-gold); margin-bottom: 10px;">
+            <span id="lobby-code">----</span>
+        </div>
+        <div id="lobby-room-name" style="font-size: 1.2rem; color: #fff; margin-bottom: 15px;">اسم الغرفة</div>
+        
+        <div style="display: flex; gap: 10px; justify-content: center;">
+            <button onclick="copyRoomCode()" class="btn-outline" style="width: auto; padding: 10px 20px; font-size: 0.9rem;">
+                📋 نسخ
+            </button>
+            <button onclick="shareRoom()" class="btn-outline" style="width: auto; padding: 10px 20px; font-size: 0.9rem;">
+                📤 مشاركة
+            </button>
+        </div>
+    </div>
+    
+    <div class="card-box">
+        <h4 style="color: #fff; margin-bottom: 10px;">اللاعبون (<span id="players-count">0</span>)</h4>
+        <div id="players-list"></div>
+    </div>
+    
+    <div id="host-controls" class="hidden">
+        <button id="btn-start-game" onclick="startGame()" class="btn-green" disabled>
+            🚀 بدء اللعبة
+        </button>
+    </div>
+    
+    <button onclick="leaveRoom()" class="btn-red">🚪 مغادرة</button>
+</div>
+
+<!-- ====================================== -->
+<!-- CSS إضافي للغرف (أضفه في قسم <style>) -->
+<!-- ====================================== -->
+
+<style>
+.room-item, .player-item {
+    background: rgba(15,23,42,0.7);
+    padding: 12px;
+    border-radius: 10px;
+    margin-bottom: 8px;
+    border: 1px solid rgba(148,163,184,0.4);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+}
+
+.room-item {
+    cursor: pointer;
+}
+
+.room-item:hover {
+    background: rgba(30,64,175,0.7);
+}
+</style>
 <!-- === شاشة تسجيل الدخول === -->
 <div id="auth-container" class="container" style="z-index: 2000;">
     <div class="made-by-tag">Made By Feras</div>
@@ -1401,6 +1516,7 @@
     const app = initializeApp(firebaseConfig);
     const auth = getAuth(app);
     const db = getFirestore(app);
+    const realtimeDB = getDatabase(app);
 
     const APP_ID = "mafia-3d-ultimate";
     
@@ -1426,27 +1542,324 @@
         gameScreen.style.display = 'none';
     }
 
-    // Auth State
-    onAuthStateChanged(auth, async (user) => {
-        if (user) {
-            authUserDisplay.classList.remove('hidden');
-            
-            let displayName = user.displayName || "لاعب";
-            if(user.isAnonymous && !user.displayName) displayName = `ضيف-${Math.floor(Math.random()*1000)}`;
-            
-            // This is the line that was fixed - getElementById added in HTML
-            // Note: element might not be available immediately if DOM not fully parsed, 
-            // but since script is at end of body, it should be fine.
-            const nameEl = document.getElementById('current-user-name');
-            if (nameEl) nameEl.innerText = displayName;
-            
-            showModal("تم الدخول", `مرحباً بك: عميل سري`, "success");
-            showGame();
-        } else {
-            authUserDisplay.classList.add('hidden');
-            showLogin();
+    // ====================================
+// استبدل دالة onAuthStateChanged بهذه
+// ====================================
+
+let currentUser = null;
+let currentRoom = null;
+let isHost = false;
+let roomListener = null;
+
+// Auth State - عرض شاشة اختيار الغرفة بعد الدخول
+onAuthStateChanged(auth, async (user) => {
+    if (user) {
+        currentUser = user;
+        authUserDisplay.classList.remove('hidden');
+        
+        let displayName = user.displayName || "لاعب";
+        if(user.isAnonymous && !user.displayName) {
+            displayName = `ضيف-${Math.floor(Math.random()*1000)}`;
+        }
+        
+        const nameEl = document.getElementById('current-user-name');
+        if (nameEl) nameEl.innerText = displayName;
+        
+        // عرض الاسم في شاشة اختيار الغرفة
+        const usernameDisplay = document.getElementById('username-display');
+        if(usernameDisplay) usernameDisplay.textContent = displayName;
+        
+        // إخفاء شاشة تسجيل الدخول وعرض شاشة اختيار الغرفة
+        authScreen.classList.add('hidden');
+        authScreen.style.display = 'none';
+        showRoomScreen('room-select-screen');
+        
+        showModal("تم الدخول", `مرحباً بك: ${displayName}`, "success");
+    } else {
+        currentUser = null;
+        authUserDisplay.classList.add('hidden');
+        showLogin();
+    }
+});
+
+// ====================================
+// دوال نظام الغرف - أضفها بعد onAuthStateChanged
+// ====================================
+
+function showRoomScreen(screenId) {
+    // إخفاء كل شاشات الغرف
+    const roomScreens = ['room-select-screen', 'create-room-screen', 'join-room-screen', 'lobby-screen'];
+    roomScreens.forEach(id => {
+        const el = document.getElementById(id);
+        if(el) {
+            el.classList.add('hidden');
+            el.style.display = 'none';
         }
     });
+    
+    // عرض الشاشة المطلوبة
+    const target = document.getElementById(screenId);
+    if(target) {
+        target.classList.remove('hidden');
+        target.style.display = 'block';
+    }
+}
+
+function generateRoomCode() {
+    return Math.random().toString(36).substring(2, 8).toUpperCase();
+}
+
+window.showCreateRoom = function() {
+    const code = generateRoomCode();
+    document.getElementById('generated-code').textContent = code;
+    showRoomScreen('create-room-screen');
+};
+
+window.createRoom = async function() {
+    if (!currentUser) return;
+
+    const code = document.getElementById('generated-code').textContent;
+    const roomName = document.getElementById('room-name').value.trim() || 
+                    `غرفة ${currentUser.displayName || 'اللاعب'}`;
+
+    try {
+        const roomRef = ref(realtimeDB, `rooms/${code}`);
+        await set(roomRef, {
+            code: code,
+            name: roomName,
+            host: currentUser.uid,
+            hostName: currentUser.displayName || 'المضيف',
+            status: 'waiting',
+            createdAt: serverTimestamp(),
+            players: {
+                [currentUser.uid]: {
+                    name: currentUser.displayName || 'لاعب',
+                    isHost: true,
+                    joinedAt: serverTimestamp()
+                }
+            }
+        });
+
+        // حذف اللاعب عند قطع الاتصال
+        onDisconnect(ref(realtimeDB, `rooms/${code}/players/${currentUser.uid}`)).remove();
+
+        currentRoom = code;
+        isHost = true;
+        joinLobby(code);
+    } catch (error) {
+        showModal("خطأ", error.message, "error");
+    }
+};
+
+window.showJoinRoom = function() {
+    showRoomScreen('join-room-screen');
+    loadAvailableRooms();
+};
+
+async function loadAvailableRooms() {
+    const roomsRef = ref(realtimeDB, 'rooms');
+    const snapshot = await get(roomsRef);
+
+    const container = document.getElementById('rooms-list');
+    container.innerHTML = '';
+
+    if (!snapshot.exists()) {
+        container.innerHTML = '<p style="text-align:center; color:#777;">لا توجد غرف متاحة</p>';
+        return;
+    }
+
+    const rooms = snapshot.val();
+    Object.values(rooms).forEach(room => {
+        if (room.status === 'waiting') {
+            const playersCount = Object.keys(room.players || {}).length;
+            const div = document.createElement('div');
+            div.className = 'room-item';
+            div.onclick = () => {
+                document.getElementById('room-code-input').value = room.code;
+                window.joinRoom();
+            };
+            div.innerHTML = `
+                <div>
+                    <div style="font-weight: bold;">${room.name}</div>
+                    <div style="font-size: 0.8rem; color: #aaa;">المضيف: ${room.hostName}</div>
+                </div>
+                <div style="text-align: right;">
+                    <div style="color: var(--accent-gold); font-size: 1.2rem;">${room.code}</div>
+                    <div style="font-size: 0.8rem; color: var(--accent-night);">👥 ${playersCount}</div>
+                </div>
+            `;
+            container.appendChild(div);
+        }
+    });
+}
+
+window.joinRoom = async function() {
+    if (!currentUser) return;
+
+    const code = document.getElementById('room-code-input').value.trim().toUpperCase();
+    
+    if (!code) {
+        showModal("خطأ", "أدخل كود الغرفة", "error");
+        return;
+    }
+
+    try {
+        const roomRef = ref(realtimeDB, `rooms/${code}`);
+        const snapshot = await get(roomRef);
+
+        if (!snapshot.exists()) {
+            showModal("خطأ", "الغرفة غير موجودة", "error");
+            return;
+        }
+
+        const roomData = snapshot.val();
+        
+        if (roomData.status !== 'waiting') {
+            showModal("خطأ", "اللعبة بدأت بالفعل", "error");
+            return;
+        }
+
+        const playerRef = ref(realtimeDB, `rooms/${code}/players/${currentUser.uid}`);
+        await set(playerRef, {
+            name: currentUser.displayName || 'لاعب',
+            isHost: false,
+            joinedAt: serverTimestamp()
+        });
+
+        onDisconnect(playerRef).remove();
+
+        currentRoom = code;
+        isHost = false;
+        joinLobby(code);
+    } catch (error) {
+        showModal("خطأ", error.message, "error");
+    }
+};
+
+function joinLobby(code) {
+    showRoomScreen('lobby-screen');
+    
+    document.getElementById('lobby-code').textContent = code;
+
+    const roomRef = ref(realtimeDB, `rooms/${code}`);
+    
+    // إلغاء المستمع السابق إن وجد
+    if (roomListener) roomListener();
+    
+    // الاستماع لتحديثات الغرفة
+    roomListener = onValue(roomRef, (snapshot) => {
+        if (!snapshot.exists()) {
+            showModal("تنبيه", "تم حذف الغرفة", "error");
+            window.leaveRoom();
+            return;
+        }
+
+        const roomData = snapshot.val();
+        document.getElementById('lobby-room-name').textContent = roomData.name;
+
+        const playersList = document.getElementById('players-list');
+        const playersCount = document.getElementById('players-count');
+        
+        const players = roomData.players || {};
+        const playersArray = Object.entries(players);
+        
+        playersCount.textContent = playersArray.length;
+        
+        playersList.innerHTML = playersArray.map(([uid, player]) => `
+            <div class="player-item">
+                <span>${player.isHost ? '👑 ' : '👤 '}${player.name}</span>
+                ${uid === currentUser.uid ? '<span style="color: var(--accent-gold);">أنت</span>' : ''}
+            </div>
+        `).join('');
+
+        // إظهار أزرار التحكم للمضيف
+        if (isHost) {
+            document.getElementById('host-controls').classList.remove('hidden');
+            const startBtn = document.getElementById('btn-start-game');
+            
+            if (playersArray.length >= 3) {
+                startBtn.disabled = false;
+                startBtn.textContent = `🚀 بدء اللعبة (${playersArray.length} لاعبين)`;
+            } else {
+                startBtn.disabled = true;
+                startBtn.textContent = `بحاجة لـ ${3 - playersArray.length} لاعبين إضافيين`;
+            }
+        }
+    });
+}
+
+window.copyRoomCode = function() {
+    const code = document.getElementById('lobby-code').textContent;
+    navigator.clipboard.writeText(code);
+    showModal("نجح", `تم نسخ الكود: ${code}`, "success");
+};
+
+window.shareRoom = function() {
+    const code = document.getElementById('lobby-code').textContent;
+    const text = `🎮 انضم لغرفة Mafia 3D!\n\nالكود: ${code}`;
+    
+    if (navigator.share) {
+        navigator.share({ title: 'Mafia 3D', text: text });
+    } else {
+        window.copyRoomCode();
+    }
+};
+
+window.leaveRoom = async function() {
+    if (!currentRoom || !currentUser) return;
+
+    try {
+        await remove(ref(realtimeDB, `rooms/${currentRoom}/players/${currentUser.uid}`));
+
+        // إذا كان المضيف، احذف الغرفة كاملة
+        if (isHost) {
+            await remove(ref(realtimeDB, `rooms/${currentRoom}`));
+        }
+
+        if (roomListener) roomListener();
+        
+        currentRoom = null;
+        isHost = false;
+        showRoomScreen('room-select-screen');
+    } catch (error) {
+        console.error(error);
+    }
+};
+
+window.startGame = async function() {
+    if (!isHost || !currentRoom) return;
+
+    try {
+        await update(ref(realtimeDB, `rooms/${currentRoom}`), {
+            status: 'playing'
+        });
+
+        // الانتقال للعبة
+        showModal("تم", "بدء اللعبة!", "success");
+        
+        // إخفاء شاشات الغرف وعرض اللعبة
+        showRoomScreen(''); // إخفاء كل شاشات الغرف
+        showGame(); // عرض شاشة اللعبة الأصلية
+        
+    } catch (error) {
+        showModal("خطأ", error.message, "error");
+    }
+};
+
+window.playOffline = function() {
+    // الانتقال مباشرة للعبة بدون غرف
+    showGame();
+};
+
+window.backToRoomSelect = function() {
+    showRoomScreen('room-select-screen');
+};
+
+// زر تسجيل الخروج من شاشة الغرف
+document.getElementById('btn-logout-room').addEventListener('click', async () => {
+    await signOut(auth);
+    location.reload();
+});
 
     // تسجيل جديد
     document.getElementById('btn-signup').addEventListener('click', async () => {
