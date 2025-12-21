@@ -1653,7 +1653,20 @@ function generateRoomCode() {
 window.showCreateRoom = function() {
     const code = generateRoomCode();
     document.getElementById('generated-code').textContent = code;
+    document.getElementById('room-password').classList.add('hidden');
+    document.getElementById('room-password').value = '';
     showRoomScreen('create-room-screen');
+    
+    // إظهار/إخفاء حقل الرقم السري
+    document.getElementById('private-room-toggle').onchange = function(e) {
+        const passwordField = document.getElementById('room-password');
+        if(e.target.checked) {
+            passwordField.classList.remove('hidden');
+        } else {
+            passwordField.classList.add('hidden');
+            passwordField.value = '';
+        }
+    };
 };
 
 window.createRoom = async function() {
@@ -1702,8 +1715,78 @@ window.createRoom = async function() {
 };
 
 window.showJoinRoom = function() {
+    document.getElementById('room-code-input').value = '';
+    document.getElementById('join-room-password').value = '';
+    document.getElementById('join-room-password').classList.add('hidden');
     showRoomScreen('join-room-screen');
     loadAvailableRooms();
+    
+    // الاستماع لإدخال الكود للتحقق من الغرفة الخاصة
+    document.getElementById('room-code-input').oninput = async function(e) {
+        const code = e.target.value.trim().toUpperCase();
+        if(code.length >= 4) {
+            const roomRef = ref(realtimeDB, `rooms/${code}`);
+            const snapshot = await get(roomRef);
+            if(snapshot.exists() && snapshot.val().isPrivate) {
+                document.getElementById('join-room-password').classList.remove('hidden');
+            } else {
+                document.getElementById('join-room-password').classList.add('hidden');
+            }
+        }
+    };
+};
+
+window.joinRoom = async function() {
+    if (!currentUser) return;
+
+    const code = document.getElementById('room-code-input').value.trim().toUpperCase();
+    
+    if (!code || code.length < 4) {
+        showModal("خطأ", "يرجى إدخال كود الغرفة", "error");
+        return;
+    }
+
+    try {
+        const roomRef = ref(realtimeDB, `rooms/${code}`);
+        const snapshot = await get(roomRef);
+
+        if (!snapshot.exists()) {
+            showModal("خطأ", "الغرفة غير موجودة", "error");
+            return;
+        }
+
+        const roomData = snapshot.val();
+        
+        if (roomData.status !== 'waiting') {
+            showModal("خطأ", "اللعبة قد بدأت بالفعل", "error");
+            return;
+        }
+
+        // التحقق من الرقم السري للغرف الخاصة
+        if(roomData.isPrivate) {
+            const enteredPassword = document.getElementById('join-room-password').value.trim();
+            if(enteredPassword !== roomData.password) {
+                showModal("خطأ", "الرقم السري غير صحيح", "error");
+                return;
+            }
+        }
+
+        // الانضمام للغرفة
+        await update(ref(realtimeDB, `rooms/${code}/players/${currentUser.uid}`), {
+            name: currentUser.displayName || 'لاعب',
+            isHost: false,
+            ready: false,
+            joinedAt: serverTimestamp()
+        });
+
+        onDisconnect(ref(realtimeDB, `rooms/${code}/players/${currentUser.uid}`)).remove();
+
+        currentRoom = code;
+        isHost = false;
+        joinLobby(code);
+    } catch (error) {
+        showModal("خطأ", error.message, "error");
+    }
 };
 
 async function loadAvailableRooms() {
@@ -1719,16 +1802,24 @@ async function loadAvailableRooms() {
     }
 
     const rooms = snapshot.val();
-    Object.values(rooms).forEach(room => {
-        if (room.status === 'waiting') {
+    const publicRooms = Object.values(rooms).filter(room => 
+        room.status === 'waiting' && !room.isPrivate
+    );
+    
+    if(publicRooms.length === 0) {
+        container.innerHTML = '<p style="text-align:center; color:#777;">لا توجد غرف عامة متاحة حالياً</p>';
+        return;
+    }
+    
+    publicRooms.forEach(room => {
             const playersCount = Object.keys(room.players || {}).length;
             const div = document.createElement('div');
             div.className = 'room-item';
-            div.onclick = () => {
-                document.getElementById('room-code-input').value = room.code;
-            
-                window.joinRoom();
-            };
+div.onclick = () => {
+            document.getElementById('room-code-input').value = room.code;
+            document.getElementById('join-room-password').classList.add('hidden');
+            window.joinRoom();
+        };
             div.innerHTML = `
                 <div>
                     <div style="font-weight: bold;">${room.name}</div>
@@ -1741,18 +1832,25 @@ async function loadAvailableRooms() {
             `;
             container.appendChild(div);
         }
-    });
+    );
 }
 function joinLobby(code) {
     showRoomScreen('lobby-screen');
     document.getElementById('lobby-code').textContent = code;
 
+    // إظهار/إخفاء أزرار التحكم حسب دور اللاعب
+    if(isHost) {
+        document.getElementById('host-controls').classList.remove('hidden');
+        document.getElementById('player-ready-section').classList.add('hidden');
+    } else {
+        document.getElementById('host-controls').classList.add('hidden');
+        document.getElementById('player-ready-section').classList.remove('hidden');
+    }
+
     const roomRef = ref(realtimeDB, `rooms/${code}`);
     
-    // إلغاء المستمع السابق إن وجد
     if (roomListener) roomListener();
     
-    // الاستماع لتحديثات الغرفة
     roomListener = onValue(roomRef, (snapshot) => {
         if (!snapshot.exists()) {
             showModal("تنبيه", "تم حذف الغرفة", "error");
@@ -1771,37 +1869,72 @@ function joinLobby(code) {
         
         playersCount.textContent = playersArray.length;
         
-        playersList.innerHTML = playersArray.map(([uid, player]) => `
-            <div class="player-item">
-                <span>${player.isHost ? '👑 ' : '👤 '}${player.name}</span>
-                ${uid === currentUser.uid ? '<span style="color: var(--accent-gold);">أنت</span>' : ''}
-            </div>
-        `).join('');
-
-        // إظهار أزرار التحكم للمضيف
-        if (isHost) {
-            document.getElementById('host-controls').classList.remove('hidden');
-            const startBtn = document.getElementById('btn-start-game');
+        playersList.innerHTML = playersArray.map(([uid, player]) => {
+            const readyIcon = player.ready ? '✅' : '⏳';
+            const hostIcon = player.isHost ? '👑 ' : '';
+            const youTag = uid === currentUser.uid ? '<span style="color: var(--accent-gold);"> (أنت)</span>' : '';
             
-            if (playersArray.length >= 3) {
+            return `
+                <div class="player-item">
+                    <span>${readyIcon} ${hostIcon}${player.name}${youTag}</span>
+                </div>
+            `;
+        }).join('');
+
+        // تحديث زر الجاهزية للاعبين
+        if(!isHost) {
+            const myData = players[currentUser.uid];
+            const readyBtn = document.getElementById('btn-toggle-ready');
+            if(myData && myData.ready) {
+                readyBtn.textContent = '❌ إلغاء الجاهزية';
+                readyBtn.className = 'btn-red';
+            } else {
+                readyBtn.textContent = '✅ أنا جاهز';
+                readyBtn.className = 'btn-green';
+            }
+        }
+
+        // تحديث زر البدء للمضيف
+        if (isHost) {
+            const startBtn = document.getElementById('btn-start-game');
+            const allReady = playersArray.every(([_, p]) => p.ready);
+            
+            if (playersArray.length >= 3 && allReady) {
                 startBtn.disabled = false;
-                startBtn.textContent = `🚀 بدء اللعبة (${playersArray.length} لاعبين)`;
+                startBtn.textContent = `🚀 بدء اللعبة (${playersArray.length} لاعبين جاهزين)`;
             } else {
                 startBtn.disabled = true;
-                startBtn.textContent = `بحاجة لـ ${3 - playersArray.length} لاعبين إضافيين`;
+                const notReadyCount = playersArray.filter(([_, p]) => !p.ready).length;
+                if(playersArray.length < 3) {
+                    startBtn.textContent = `بحاجة لـ ${3 - playersArray.length} لاعبين إضافيين`;
+                } else {
+                    startBtn.textContent = `بانتظار ${notReadyCount} لاعبين...`;
+                }
             }
         }
         
-        // الاستماع لحالة "كشف الأدوار"
-        if (roomData.status === 'revealing') {
-            const myData = roomData.players[currentUser.uid];
-            if (myData && myData.role) {
-                showMyRoleOnly(myData);
-            }
+        // بدء اللعبة عند تغيير الحالة
+        if (roomData.status === 'playing') {
+            startOnlineGame(roomData);
         }
     });
 }
 
+window.toggleReady = async function() {
+    if(!currentRoom || isHost) return;
+    
+    try {
+        const playerRef = ref(realtimeDB, `rooms/${currentRoom}/players/${currentUser.uid}`);
+        const snapshot = await get(playerRef);
+        
+        if(snapshot.exists()) {
+            const currentReady = snapshot.val().ready || false;
+            await update(playerRef, { ready: !currentReady });
+        }
+    } catch(error) {
+        console.error(error);
+    }
+};
 // دالة عرض الدور للاعب (يجب أن تكون خارج joinLobby)
 function showMyRoleOnly(player) {
     showScreen('reveal-screen');
@@ -1867,7 +2000,6 @@ window.startGame = async function() {
     if (!isHost || !currentRoom) return;
 
     try {
-        // 1. جلب بيانات اللاعبين الموجودين في الغرفة حالياً من Firebase
         const roomRef = ref(realtimeDB, `rooms/${currentRoom}`);
         const snapshot = await get(roomRef);
         
@@ -1875,36 +2007,113 @@ window.startGame = async function() {
             const roomData = snapshot.val();
             const playersInRoom = roomData.players;
             
-            // 2. تفريغ مصفوفة اللاعبين المحلية وتعبئتها باللاعبين الفعليين من الغرفة
-            players = [];
-            Object.entries(playersInRoom).forEach(([uid, userData], index) => {
-                players.push({
-                    id: index,
-                    name: userData.name,
-                    role: 'مواطن', // سيتم توزيع الأدوار لاحقاً
-                    isAlive: true,
-                    avatar: null,
-                    uid: uid // حفظ المعرف للربط المستقبلي
-                });
-            });
-
-            // 3. تحديث حالة الغرفة لبدء اللعب عند الجميع
-            await update(ref(realtimeDB, `rooms/${currentRoom}`), {
-                status: 'playing'
-            });
-
-            // 4. إخفاء شاشات الغرف والانتقال لخطوة توزيع الأدوار مباشرة
-            showRoomScreen(''); 
-            showGame();
+            // توليد الأدوار
+            let roles = [];
+            const numPlayers = Object.keys(playersInRoom).length;
             
-            // الانتقال مباشرة لشاشة إعداد الأدوار بناءً على العدد الفعلي
-            goToRoleConfig(); 
+            // توزيع أدوار افتراضية
+            const mafiaCount = Math.max(1, Math.floor(numPlayers / 4));
+            for(let i = 0; i < mafiaCount; i++) roles.push('مافيا');
+            
+            if(numPlayers >= 5) roles.push('طبيب');
+            if(numPlayers >= 6) roles.push('محقق');
+            if(numPlayers >= 8) roles.push('قنّاص');
+            if(numPlayers >= 10) roles.push('عمدة');
+            
+            while(roles.length < numPlayers) {
+                roles.push('مواطن');
+            }
+            
+            roles.sort(() => Math.random() - 0.5);
+            
+            // توزيع الأدوار على اللاعبين
+            const updates = {};
+            Object.keys(playersInRoom).forEach((uid, index) => {
+                updates[`players/${uid}/role`] = roles[index];
+                updates[`players/${uid}/isAlive`] = true;
+            });
+            
+            updates['status'] = 'playing';
+            updates['phase'] = 'night';
+            updates['dayCount'] = 1;
+            
+            await update(roomRef, updates);
         }
     } catch (error) {
-        showModal("خطأ", "فشل في مزامنة اللاعبين: " + error.message, "error");
+        showModal("خطأ", "فشل في بدء اللعبة: " + error.message, "error");
     }
 };
 
+async function startOnlineGame(roomData) {
+    // إخفاء شاشة الصالة
+    showRoomScreen('');
+    
+    const myPlayerData = roomData.players[currentUser.uid];
+    if(!myPlayerData) return;
+    
+    // إخفاء شاشات الغرف وعرض اللعبة
+    authScreen.classList.add('hidden');
+    authScreen.style.display = 'none';
+    gameScreen.classList.remove('hidden');
+    gameScreen.style.display = 'block';
+    
+    // عرض الدور للاعب
+    showScreen('reveal-screen');
+    const card = document.getElementById('role-flip-card');
+    card.classList.remove('flipped');
+    
+    document.getElementById('reveal-title').innerText = myPlayerData.name;
+    document.getElementById('reveal-avatar').src = myPlayerData.avatar || 'https://api.dicebear.com/9.x/adventurer/svg?seed=' + currentUser.uid;
+    
+    const container = document.getElementById('reveal-action-container');
+    container.innerHTML = `
+        <button class="hold-btn btn-green" 
+                onmousedown="startHold(this, event, revealMyRole)"
+                ontouchstart="startHold(this, event, revealMyRole)">
+            <div class="fill-bar"></div>
+            <span style="position:relative; z-index:2;">🔓 اضغط مطولاً لرؤية دورك</span>
+        </button>
+    `;
+}
+
+window.revealMyRole = function() {
+    const card = document.getElementById('role-flip-card');
+    
+    if(currentRoom && currentUser) {
+        const playerRef = ref(realtimeDB, `rooms/${currentRoom}/players/${currentUser.uid}`);
+        get(playerRef).then(snapshot => {
+            if(snapshot.exists()) {
+                const playerData = snapshot.val();
+                
+                document.getElementById('role-text').innerText = playerData.role;
+                document.getElementById('role-text').style.color = getRoleColor(playerData.role);
+                
+                let desc = "";
+                if (playerData.role === 'مافيا') desc = "الهدف: القضاء على جميع المواطنين.";
+                else if (playerData.role === 'طبيب') desc = "الهدف: حماية الأبرياء من الموت.";
+                else if (playerData.role === 'محقق') desc = "الهدف: كشف هوية المجرمين.";
+                else if (playerData.role === 'قنّاص') desc = "لديك طلقة واحدة. إذا قتلت بريئاً تموت معه!";
+                else if (playerData.role === 'مهرج') desc = "الهدف: خدعهم ليتم إعدامك في التصويت!";
+                else if (playerData.role === 'عمدة') desc = "صوتك في النهار يحسب بصوتين!";
+                else desc = "الهدف: كشف المافيا بالتصويت.";
+                
+                document.getElementById('role-desc').innerText = desc;
+                card.classList.add('flipped');
+                
+                const container = document.getElementById('reveal-action-container');
+                container.innerHTML = `
+                    <button class="btn-outline" onclick="waitForGameStart()">
+                        ✅ جاهز - بانتظار باقي اللاعبين
+                    </button>
+                `;
+            }
+        });
+    }
+};
+
+window.waitForGameStart = function() {
+    showModal("جاهز", "ستبدأ اللعبة قريباً... انتظر باقي اللاعبين", "success");
+};
 window.playOffline = function() {
     // 1. إخفاء شاشة اختيار الغرفة أولاً
     document.getElementById('room-select-screen').classList.add('hidden');
