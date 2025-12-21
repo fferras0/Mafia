@@ -2149,6 +2149,7 @@ function joinLobby(code) {
 
         // تحديث زر البدء للمضيف
 // تحديث زر البدء للمضيف + بدء تلقائي
+// تحديث زر البدء للمضيف + بدء تلقائي
         if (isHost) {
             const startBtn = document.getElementById('btn-start-game');
             const allReady = playersArray.every(([_, p]) => p.ready);
@@ -2157,11 +2158,34 @@ function joinLobby(code) {
                 startBtn.disabled = false;
                 startBtn.textContent = `🚀 بدء اللعبة (${playersArray.length} لاعبين جاهزين)`;
                 
-                // ✅ بدء تلقائي بعد 2 ثانية
+                // ✅ بدء تلقائي بعد 3 ثواني
                 if(!roomData.autoStartScheduled) {
                     update(ref(realtimeDB, `rooms/${code}`), { 
                         autoStartScheduled: true 
                     });
+                    
+                    // عرض العداد التنازلي
+                    let countdownDiv = document.getElementById('auto-start-countdown');
+                    if(!countdownDiv) {
+                        countdownDiv = document.createElement('div');
+                        countdownDiv.id = 'auto-start-countdown';
+                        countdownDiv.style.cssText = 'text-align:center; color:#ffd700; font-size:1.3rem; margin-top:15px; font-weight:bold; animation: slideIn 0.3s;';
+                        const hostControls = document.getElementById('host-controls');
+                        hostControls.appendChild(countdownDiv);
+                    }
+                    
+                    let countdown = 3;
+                    countdownDiv.innerHTML = `🚀 بدء اللعبة خلال <span style="color:#ff2e63; font-size:1.5rem;">${countdown}</span> ثانية...`;
+                    
+                    const countdownInterval = setInterval(() => {
+                        countdown--;
+                        if(countdown > 0) {
+                            countdownDiv.innerHTML = `🚀 بدء اللعبة خلال <span style="color:#ff2e63; font-size:1.5rem;">${countdown}</span> ثانية...`;
+                        } else {
+                            clearInterval(countdownInterval);
+                            countdownDiv.innerHTML = `⚡ جاري البدء...`;
+                        }
+                    }, 1000);
                     
                     setTimeout(async () => {
                         const checkSnapshot = await get(ref(realtimeDB, `rooms/${code}`));
@@ -2171,9 +2195,12 @@ function joinLobby(code) {
                             
                             if(stillAllReady && checkData.status === 'waiting') {
                                 window.startGame();
+                            } else {
+                                // إلغاء البدء
+                                if(countdownDiv) countdownDiv.remove();
                             }
                         }
-                    }, 2000);
+                    }, 3000);
                 }
             } else {
                 startBtn.disabled = true;
@@ -2184,7 +2211,11 @@ function joinLobby(code) {
                     startBtn.textContent = `بانتظار ${notReadyCount} لاعبين...`;
                 }
                 
-                // إلغاء البدء التلقائي إذا ألغى أحد الجاهزية
+                // إزالة العداد إذا ألغى أحد الجاهزية
+                const countdownDiv = document.getElementById('auto-start-countdown');
+                if(countdownDiv) countdownDiv.remove();
+                
+                // إلغاء البدء التلقائي
                 if(roomData.autoStartScheduled) {
                     update(ref(realtimeDB, `rooms/${code}`), { 
                         autoStartScheduled: false 
