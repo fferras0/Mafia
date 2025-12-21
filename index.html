@@ -1957,8 +1957,20 @@ function startRevealingPhase(roomData) {
             <span style="position:relative; z-index:2;">🔓 اضغط مطولاً لرؤية دورك</span>
         </button>
     `;
+    
+    // بدء الاستماع لحالة الكشف للمضيف
+    if(isHost) {
+        const roomRef = ref(realtimeDB, `rooms/${currentRoom}`);
+        onValue(roomRef, (snapshot) => {
+            if(snapshot.exists()) {
+                const data = snapshot.val();
+                if(data.status === 'revealing') {
+                    checkAllRevealed();
+                }
+            }
+        });
+    }
 }
-
 window.revealMyRoleOnline = async function() {
     const card = document.getElementById('role-flip-card');
     
@@ -1984,21 +1996,56 @@ window.revealMyRoleOnline = async function() {
             document.getElementById('role-desc').innerText = desc;
             card.classList.add('flipped');
             
-            // تحديث حالة الكشف
-            await update(ref(realtimeDB, `rooms/${currentRoom}/waitingForReveals/${currentUser.uid}`), true);
-            
             const container = document.getElementById('reveal-action-container');
             container.innerHTML = `
-                <button class="btn-green" onclick="waitingForOtherPlayers()">
-                    ✅ جاهز - بانتظار باقي اللاعبين
+                <button class="btn-green" onclick="markPlayerReady()">
+                    ✅ أنا جاهز
                 </button>
             `;
-            
-            // فحص إذا كشف الجميع
-            checkAllRevealed();
         }
     }
 };
+window.markPlayerReady = async function() {
+    if(!currentRoom || !currentUser) return;
+    
+    try {
+        // تحديث حالة الجاهزية
+        await update(ref(realtimeDB, `rooms/${currentRoom}/waitingForReveals/${currentUser.uid}`), true);
+        
+        showModal("تم التأكيد", "تم تسجيل جاهزيتك. انتظر باقي اللاعبين...", "success");
+        
+        // تعطيل الزر
+        const container = document.getElementById('reveal-action-container');
+        container.innerHTML = `
+            <button class="btn-outline" disabled>
+                ⏳ بانتظار باقي اللاعبين...
+            </button>
+        `;
+        
+        // بدء الاستماع لحالة اللعبة
+        listenForGameStart();
+        
+    } catch(error) {
+        showModal("خطأ", "فشل في تسجيل الجاهزية: " + error.message, "error");
+    }
+};
+
+function listenForGameStart() {
+    if(!currentRoom) return;
+    
+    const roomRef = ref(realtimeDB, `rooms/${currentRoom}`);
+    const unsubscribe = onValue(roomRef, (snapshot) => {
+        if(snapshot.exists()) {
+            const roomData = snapshot.val();
+            
+            // إذا تغيرت الحالة إلى playing
+            if(roomData.status === 'playing') {
+                unsubscribe(); // إلغاء الاستماع
+                startOnlineGameplay(roomData);
+            }
+        }
+    });
+}
 
 async function checkAllRevealed() {
     if(!isHost || !currentRoom) return;
@@ -2013,18 +2060,39 @@ async function checkAllRevealed() {
         const allRevealed = Object.values(reveals).every(revealed => revealed === true);
         
         if(allRevealed) {
-            // بدء اللعبة فعلياً
-            await update(roomRef, {
-                status: 'playing',
-                phase: 'night',
-                dayCount: 1,
-                nightActions: {},
-                dayVotes: {},
-                currentTurnIndex: 0
-            });
+            // إظهار زر البدء للمضيف فقط
+            if(isHost) {
+                const container = document.getElementById('reveal-action-container');
+                container.innerHTML = `
+                    <button class="btn-green" onclick="startGameplayAsHost()">
+                        🚀 بدء اللعبة (جميع اللاعبين جاهزون)
+                    </button>
+                `;
+            }
         }
     }
 }
+
+window.startGameplayAsHost = async function() {
+    if(!isHost || !currentRoom) return;
+    
+    try {
+        const roomRef = ref(realtimeDB, `rooms/${currentRoom}`);
+        
+        // بدء اللعبة فعلياً
+        await update(roomRef, {
+            status: 'playing',
+            phase: 'night',
+            dayCount: 1,
+            nightActions: {},
+            dayVotes: {},
+            currentTurnIndex: 0
+        });
+        
+    } catch(error) {
+        showModal("خطأ", "فشل في بدء اللعبة: " + error.message, "error");
+    }
+};
 
 window.waitingForOtherPlayers = function() {
     showModal("انتظار", "ستبدأ اللعبة عندما يكشف الجميع أدوارهم...", "info");
