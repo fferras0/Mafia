@@ -1275,7 +1275,6 @@ window.finalizeRolesAndStart = async function() {
         turnIndex++; prepareNextTurn();
     }
 
-    function submitBinaryVote(isYes) { if (isYes) confirmationVotes.yes++; else confirmationVotes.no++; turnIndex++; prepareNextTurn(); }
 window.submitBinaryVote = async function(isYes) {
     if(!currentRoom || !currentUser) return;
     
@@ -2424,6 +2423,7 @@ window.startGame = async function() {
     }
 };
 // بدء اللعب الفعلي أونلاين
+// بدء اللعب الفعلي أونلاين
 let onlineGameListener = null;
 let onlinePhaseListener = null;
 
@@ -2501,7 +2501,10 @@ async function startOnlineGameplay(roomData) {
             showWaitingScreen(currentPlayerData);
         }
     });
-    function checkOnlineWin(roomData) {
+}
+
+// دوال مساعدة للعب الأونلاين
+function checkOnlineWin(roomData) {
     const alivePlayers = Object.values(roomData.players).filter(p => p.isAlive);
     const mafias = alivePlayers.filter(p => p.role === 'مافيا').length;
     const others = alivePlayers.filter(p => p.role !== 'مافيا').length;
@@ -2628,7 +2631,7 @@ function updateDefenseTimerDisplay(seconds) {
     
     text.textContent = Math.max(seconds, 0);
 }
-}
+
 function showWaitingScreen(currentPlayerData) {
     document.getElementById('turn-wait-view').classList.remove('hidden');
     document.getElementById('turn-action-view').classList.add('hidden');
@@ -2676,7 +2679,7 @@ function showMyTurn(roomData, myData) {
             if(bulletsLeft > 0) {
                 instr.innerText = "لديك طلقة. اختر بحذر.";
                 btn.className = "btn-red";
-                renderOnlineGrid(roomData, true); // مع خيار عدم الإطلاق
+                renderOnlineGrid(roomData, true);
             } else {
                 instr.innerText = "نفذت ذخيرتك.";
                 btn.className = "btn-outline";
@@ -2731,7 +2734,52 @@ function showMyTurn(roomData, myData) {
     
     btn.onclick = () => confirmOnlineAction(roomData, myData);
 }
-renderOnlineGrid 
+
+function renderOnlineGrid(roomData, allowSkip = false) {
+    const grid = document.getElementById('action-grid');
+    grid.innerHTML = '';
+    
+    const isFoggy = roomData.currentEvent?.id === 'fog';
+    
+    Object.entries(roomData.players).forEach(([uid, player]) => {
+        if(!player.isAlive) return;
+        
+        const card = document.createElement('div');
+        card.className = `player-card ${selectedPlayerId === uid ? 'selected' : ''}`;
+        
+        const showVotes = roomData.phase === 'day' && 
+                         roomData.dayVotes?.[uid] > 0 && 
+                         !isFoggy;
+        
+        card.innerHTML = `
+            <img src="${player.avatar}" alt="avatar">
+            <div style="font-weight:bold;">${player.name}</div>
+            ${showVotes ? `<div style="color:var(--mafia-red); font-size:0.8rem;">🗳️ ${roomData.dayVotes[uid]}</div>` : ''}
+        `;
+        
+        card.onclick = () => {
+            selectedPlayerId = uid;
+            renderOnlineGrid(roomData, allowSkip);
+        };
+        
+        grid.appendChild(card);
+    });
+    
+    if(allowSkip) {
+        const skipCard = document.createElement('div');
+        skipCard.className = `player-card ${selectedPlayerId === -1 ? 'selected' : ''}`;
+        skipCard.innerHTML = `
+            <div style="font-size:2rem; margin-bottom:4px;">🚫</div>
+            <div style="font-weight:bold;">عدم إطلاق</div>
+        `;
+        skipCard.onclick = () => {
+            selectedPlayerId = -1;
+            renderOnlineGrid(roomData, allowSkip);
+        };
+        grid.appendChild(skipCard);
+    }
+}
+
 async function confirmOnlineAction(roomData, myData) {
     const needsSelection = ['مافيا', 'طبيب', 'محقق'].includes(myData.role) || 
                           roomData.phase === 'day';
@@ -2744,7 +2792,6 @@ async function confirmOnlineAction(roomData, myData) {
     const roomRef = ref(realtimeDB, `rooms/${currentRoom}`);
     
     try {
-        // الليل
         if(roomData.phase === 'night') {
             if(myData.role === 'مافيا') {
                 if(roomData.players[selectedPlayerId]?.role === 'مافيا') {
@@ -2800,7 +2847,6 @@ async function confirmOnlineAction(roomData, myData) {
                 }
             }
         } 
-        // النهار
         else if(roomData.phase === 'day') {
             const voteWeight = myData.role === 'عمدة' ? 2 : 1;
             const currentVotes = roomData.dayVotes?.[selectedPlayerId] || 0;
@@ -2813,7 +2859,6 @@ async function confirmOnlineAction(roomData, myData) {
         
         selectedPlayerId = null;
         
-        // الانتقال للاعب التالي (المضيف فقط)
         if(isHost) {
             await moveToNextPlayer(roomData);
         }
@@ -2823,62 +2868,7 @@ async function confirmOnlineAction(roomData, myData) {
     }
 }
 
-async function finishOnlinePhase(roomData) {
-    if(!isHost) return;
-    
-    const roomRef = ref(realtimeDB, `rooms/${currentRoom}`);
-    
-    if(roomData.phase === 'night') {
-        // معالجة الليل
-        const actions = roomData.nightActions || {};
-        const victim = actions.mafiaTarget;
-        const saved = actions.doctorTarget;
-        
-        if(victim && victim !== saved) {
-            await update(ref(realtimeDB, `rooms/${currentRoom}/players/${victim}`), {
-                isAlive: false
-            });
-        }
-        
-        // بدء النهار
-        await update(roomRef, {
-            phase: 'day',
-            currentTurnIndex: 0,
-            nightActions: {},
-            dayVotes: {}
-        });
-    } else if(roomData.phase === 'day') {
-        // معالجة التصويت
-        const votes = roomData.dayVotes || {};
-        let maxVotes = 0;
-        let topVoted = null;
-        
-        Object.entries(votes).forEach(([uid, count]) => {
-            if(count > maxVotes) {
-                maxVotes = count;
-                topVoted = uid;
-            }
-        });
-        
-        if(topVoted) {
-            await update(ref(realtimeDB, `rooms/${currentRoom}/players/${topVoted}`), {
-                isAlive: false
-            });
-        }
-        
-        // بدء ليل جديد
-        await update(roomRef, {
-            phase: 'night',
-            dayCount: roomData.dayCount + 1,
-            currentTurnIndex: 0,
-            nightActions: {},
-            dayVotes: {}
-        });
-    }
-}
-
-async function startOnlineGame(roomData) {
-    // هذه الدالة القديمة - استبدلناها بـ startRevealingPhase
+async function startOnlineGame(roomData) {    // هذه الدالة القديمة - استبدلناها بـ startRevealingPhase
     startRevealingPhase(roomData);
 }
 
