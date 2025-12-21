@@ -2087,27 +2087,7 @@ document.getElementById('btn-logout-room').addEventListener('click', async () =>
             default: return `خطأ غير معروف: ${code}`;
         }
     }
-    function showMyRoleOnly(myData) {
-    showScreen('reveal-screen');
-    const card = document.getElementById('role-flip-card');
-    card.classList.remove('flipped');
     
-    document.getElementById('reveal-title').innerText = myData.name;
-    document.getElementById('reveal-avatar').src = savedAvatars[myData.name] || `https://api.dicebear.com/9.x/adventurer/svg?seed=${myData.name}`;
-    document.getElementById('role-text').innerText = myData.role;
-    document.getElementById('role-text').style.color = getRoleColor(myData.role);
-    
-    const container = document.getElementById('reveal-action-container');
-    container.innerHTML = `
-        <button class="hold-btn btn-green" 
-                onmousedown="startHold(this, event, () => document.getElementById('role-flip-card').classList.add('flipped'))"
-                ontouchstart="startHold(this, event, () => document.getElementById('role-flip-card').classList.add('flipped'))">
-            <div class="fill-bar"></div>
-            <span style="position:relative; z-index:2;">🔓 اضغط مطولاً لرؤية دورك السري</span>
-        </button>
-    `;
-    renderAllEmojis(container);
-}
 </script>
 </body>
 </html>
