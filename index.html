@@ -399,9 +399,17 @@
         <p style="color: #aaa;">كود الغرفة</p>
     </div>
     
-    <input type="text" id="room-name" placeholder="اسم الغرفة (اختياري)">
+<input type="text" id="room-name" placeholder="اسم الغرفة (اختياري)">
     
-    <button onclick="createRoom()" class="btn-green">✅ إنشاء</button>
+<div class="switch-container">
+    <span>🔒 غرفة خاصة (برقم سري)</span>
+    <label class="switch"><input type="checkbox" id="private-room-toggle"><span class="slider"></span></label>
+</div>
+
+<input type="password" id="room-password" placeholder="رقم سري (اختياري)" class="hidden" style="margin-bottom: 15px;">
+
+<button onclick="createRoom()" class="btn-green">✅ إنشاء الغرفة</button>
+
     <button onclick="backToRoomSelect()" class="btn-outline">رجوع</button>
 </div>
 
@@ -414,7 +422,9 @@
     <input type="text" id="room-code-input" placeholder="أدخل كود الغرفة" 
            style="text-transform: uppercase; font-size: 1.5rem; letter-spacing: 3px;" maxlength="6">
     
-    <button onclick="joinRoom()" class="btn-green">دخول</button>
+<input type="password" id="join-room-password" placeholder="الرقم السري (إن وجد)" class="hidden" style="margin-bottom: 15px;">
+
+<button onclick="joinRoom()" class="btn-green">دخول</button>
     <button onclick="backToRoomSelect()" class="btn-outline">رجوع</button>
     
     <h4 style="margin-top: 30px; color: #fff;">الغرف المتاحة</h4>
@@ -447,7 +457,11 @@
         <h4 style="color: #fff; margin-bottom: 10px;">اللاعبون (<span id="players-count">0</span>)</h4>
         <div id="players-list"></div>
     </div>
-    
+    <div id="player-ready-section" class="hidden">
+    <button id="btn-toggle-ready" onclick="toggleReady()" class="btn-green">
+        ✅ أنا جاهز
+    </button>
+</div>
     <div id="host-controls" class="hidden">
         <button id="btn-start-game" onclick="startGame()" class="btn-green" disabled>
             🚀 بدء اللعبة
@@ -1648,12 +1662,21 @@ window.createRoom = async function() {
     const code = document.getElementById('generated-code').textContent;
     const roomName = document.getElementById('room-name').value.trim() || 
                     `غرفة ${currentUser.displayName || 'اللاعب'}`;
+    const isPrivate = document.getElementById('private-room-toggle').checked;
+    const password = isPrivate ? document.getElementById('room-password').value.trim() : null;
+
+    if(isPrivate && !password) {
+        showModal("تنبيه", "يرجى إدخال رقم سري للغرفة الخاصة", "error");
+        return;
+    }
 
     try {
         const roomRef = ref(realtimeDB, `rooms/${code}`);
         await set(roomRef, {
             code: code,
             name: roomName,
+            isPrivate: isPrivate,
+            password: password,
             host: currentUser.uid,
             hostName: currentUser.displayName || 'المضيف',
             status: 'waiting',
