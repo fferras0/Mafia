@@ -1280,34 +1280,39 @@ window.submitBinaryVote = async function(isYes) {
     
     try {
         const roomRef = ref(realtimeDB, `rooms/${currentRoom}`);
-        const snapshot = await get(roomRef);
         
-        if(snapshot.exists()) {
-            const data = snapshot.val();
-            const votes = data.confirmationVotes || { yes: 0, no: 0 };
+        // تسجيل الصوت
+        await set(ref(realtimeDB, `rooms/${currentRoom}/myConfirmationVotes/${currentUser.uid}`), isYes);
+        
+        const snapshot = await get(roomRef);
+        if(!snapshot.exists()) return;
+        
+        const data = snapshot.val();
+        const votes = data.confirmationVotes || { yes: 0, no: 0 };
+        
+        if(isYes) {
+            votes.yes = (votes.yes || 0) + 1;
+        } else {
+            votes.no = (votes.no || 0) + 1;
+        }
+        
+        await update(roomRef, { confirmationVotes: votes });
+        
+        // التحقق إذا صوّت الجميع
+        if(isHost) {
+            const alivePlayers = Object.entries(data.players).filter(([_, p]) => p.isAlive).map(([uid, _]) => uid);
+            const votedCount = Object.keys(data.myConfirmationVotes || {}).length;
             
-            if(isYes) {
-                votes.yes = (votes.yes || 0) + 1;
-            } else {
-                votes.no = (votes.no || 0) + 1;
-            }
-            
-            await update(roomRef, { confirmationVotes: votes });
-            
-            // الانتقال للاعب التالي
-            if(isHost) {
-                const snapshot2 = await get(roomRef);
-                if(snapshot2.exists()) {
-                    await moveToNextPlayer(snapshot2.val());
-                }
+            if(votedCount >= alivePlayers.length) {
+                // الانتقال للنتيجة
+                setTimeout(() => finishOnlinePhase(data), 1000);
             }
         }
+        
     } catch(error) {
         console.error('Error in submitBinaryVote:', error);
-        showModal("خطأ", "فشل في تسجيل الصوت: " + error.message, "error");
     }
-};
-    function startDefenseTimer(duration = 20) {
+};    function startDefenseTimer(duration = 20) {
         const ring = document.getElementById('defense-timer-ring');
         const text = document.getElementById('defense-timer-text');
         if (!ring || !text) return;
@@ -1561,18 +1566,21 @@ async function finishOnlinePhase(roomData) {
     try {
         const roomRef = ref(realtimeDB, `rooms/${currentRoom}`);
         
-        // الليل
+// الليل
         if(roomData.phase === 'night') {
             const actions = roomData.nightActions || {};
             const victim = actions.mafiaTarget;
             const saved = actions.doctorTarget;
             const sniperShots = actions.sniperShots || [];
             
+            const deaths = [];
+            
             // قتل المافيا
             if(victim && victim !== saved && roomData.players[victim]) {
                 await update(ref(realtimeDB, `rooms/${currentRoom}/players/${victim}`), {
                     isAlive: false
                 });
+                deaths.push(victim);
             }
             
             // طلقات القناص
@@ -1580,32 +1588,31 @@ async function finishOnlinePhase(roomData) {
                 const target = roomData.players[shot.targetId];
                 const sniper = roomData.players[shot.sniperId];
                 
-                if(target && target.isAlive) {
+                if(target && target.isAlive && shot.targetId !== saved) {
                     await update(ref(realtimeDB, `rooms/${currentRoom}/players/${shot.targetId}`), {
                         isAlive: false
                     });
+                    deaths.push(shot.targetId);
                     
                     // إذا قتل بريء، القناص يموت
                     if(target.role !== 'مافيا' && sniper && sniper.isAlive) {
                         await update(ref(realtimeDB, `rooms/${currentRoom}/players/${shot.sniperId}`), {
                             isAlive: false
                         });
+                        deaths.push(shot.sniperId);
                     }
                 }
             }
             
-            // الانتقال للنهار
+            // الانتقال لمرحلة الصباح
             await update(roomRef, {
-                phase: 'day',
-                currentTurnIndex: 0,
+                phase: 'morning',
+                morningDeaths: deaths,
                 nightActions: {},
-                dayVotes: {},
-                voteTimerStarted: false,
-                currentEvent: generateRandomEvent(roomData)
+                readyForVoting: {}
             });
             
-        } 
-        // النهار
+        }        // النهار
         else if(roomData.phase === 'day') {
             if(onlineVoteTimer) {
                 clearInterval(onlineVoteTimer);
@@ -2563,10 +2570,8 @@ window.startGame = async function() {
     }
 };
 // بدء اللعب الفعلي أونلاين
-// بدء اللعب الفعلي أونلاين
 let onlineGameListener = null;
 let onlinePhaseListener = null;
-
 async function startOnlineGameplay(roomData) {
     showRoomScreen('');
     authScreen.classList.add('hidden');
@@ -2604,21 +2609,10 @@ async function startOnlineGameplay(roomData) {
             return;
         }
         
-        // عرض شاشة الدوران
-        showScreen('rotation-screen');
-        document.getElementById('phase-title').innerText = 
-            data.phase === 'night' ? `🌑 الليل ${data.dayCount}` : 
-            data.phase === 'day' ? `☀️ النهار ${data.dayCount}` :
-            data.phase === 'defense' ? '⚖️ المحاكمة' :
-            '⚖️ التصويت النهائي';
-        
-        // عرض الحدث اليومي
-        if(data.phase === 'day' && data.currentEvent) {
-            const banner = document.getElementById('event-banner');
-            banner.innerText = `${data.currentEvent.title}: ${data.currentEvent.desc}`;
-            banner.style.display = 'block';
-        } else {
-            document.getElementById('event-banner').style.display = 'none';
+        // ✅ مرحلة الصباح (النقاش)
+        if(data.phase === 'morning') {
+            showMorningDiscussion(data);
+            return;
         }
         
         // مرحلة الدفاع
@@ -2626,6 +2620,20 @@ async function startOnlineGameplay(roomData) {
             showOnlineDefenseScreen(data);
             return;
         }
+        
+        // مرحلة التصويت النهائي
+        if(data.phase === 'confirmation') {
+            showConfirmationVoting(data);
+            return;
+        }
+        
+        // عرض شاشة الدوران
+        showScreen('rotation-screen');
+        document.getElementById('phase-title').innerText = 
+            data.phase === 'night' ? `🌑 الليل ${data.dayCount}` : 
+            `☀️ التصويت ${data.dayCount}`;
+        
+        document.getElementById('event-banner').style.display = 'none';
         
         // الدور الحالي
         const alivePlayers = Object.entries(data.players)
@@ -2642,7 +2650,124 @@ async function startOnlineGameplay(roomData) {
         }
     });
 }
+function showMorningDiscussion(roomData) {
+    showScreen('results-screen');
+    document.getElementById('results-title').innerText = '🌅 الصباح - وقت النقاش';
+    
+    // عرض نتائج الليل
+    let morningReport = '<div class="card-box" style="text-align:center;">';
+    
+    if(roomData.morningDeaths && roomData.morningDeaths.length > 0) {
+        morningReport += '<h2 style="color:#ff2e63;">💀 الضحايا:</h2>';
+        roomData.morningDeaths.forEach(uid => {
+            const victim = roomData.players[uid];
+            if(victim) {
+                morningReport += `<div style="font-size:1.2rem; margin:10px 0;">❌ ${victim.name}</div>`;
+            }
+        });
+    } else {
+        morningReport += '<h2 style="color:#08d9d6;">✨ لم يمت أحد الليلة!</h2>';
+    }
+    
+    morningReport += '<hr style="margin:20px 0; border-color:rgba(255,255,255,0.1);">';
+    morningReport += '<p style="font-size:1.1rem; color:#ffd700;">💬 ناقشوا الآن واشكّوا في بعض!</p>';
+    morningReport += '</div>';
+    
+    document.getElementById('results-text').innerHTML = morningReport;
+    
+    // زر الجاهزية للتصويت
+    const myReadyStatus = roomData.readyForVoting?.[currentUser.uid] || false;
+    const readyCount = Object.values(roomData.readyForVoting || {}).filter(r => r).length;
+    const totalAlive = Object.values(roomData.players).filter(p => p.isAlive).length;
+    
+    document.getElementById('custom-result-buttons').innerHTML = `
+        <button class="btn-${myReadyStatus ? 'outline' : 'green'}" 
+                onclick="toggleReadyForVoting()" 
+                style="margin-top:20px;">
+            ${myReadyStatus ? '⏳ منتظر الباقي...' : '✅ جاهز للتصويت'}
+        </button>
+        <div style="text-align:center; color:#ffd700; margin-top:10px; font-size:0.9rem;">
+            ${readyCount} / ${totalAlive} جاهزون
+        </div>
+    `;
+    
+    document.getElementById('default-next-btn').style.display = 'none';
+}
 
+window.toggleReadyForVoting = async function() {
+    if(!currentRoom || !currentUser) return;
+    
+    try {
+        const currentStatus = await get(ref(realtimeDB, `rooms/${currentRoom}/readyForVoting/${currentUser.uid}`));
+        const newStatus = !(currentStatus.val() || false);
+        
+        await set(ref(realtimeDB, `rooms/${currentRoom}/readyForVoting/${currentUser.uid}`), newStatus);
+        
+        // المضيف يتحقق إذا الكل جاهز
+        if(isHost) {
+            checkAllReadyForVoting();
+        }
+    } catch(error) {
+        console.error(error);
+    }
+};
+
+async function checkAllReadyForVoting() {
+    if(!isHost || !currentRoom) return;
+    
+    const snapshot = await get(ref(realtimeDB, `rooms/${currentRoom}`));
+    if(!snapshot.exists()) return;
+    
+    const data = snapshot.val();
+    const alivePlayers = Object.entries(data.players).filter(([_, p]) => p.isAlive).map(([uid, _]) => uid);
+    const allReady = alivePlayers.every(uid => data.readyForVoting?.[uid] === true);
+    
+    if(allReady) {
+        // الانتقال لمرحلة التصويت
+        await update(ref(realtimeDB, `rooms/${currentRoom}`), {
+            phase: 'day',
+            currentTurnIndex: 0,
+            dayVotes: {},
+            readyForVoting: {}
+        });
+    }
+}
+function showConfirmationVoting(roomData) {
+    if(!roomData.defendantId) return;
+    
+    const defendant = roomData.players[roomData.defendantId];
+    if(!defendant) return;
+    
+    showScreen('rotation-screen');
+    document.getElementById('phase-title').innerText = '⚖️ التصويت النهائي';
+    
+    document.getElementById('turn-wait-view').classList.add('hidden');
+    document.getElementById('turn-action-view').classList.remove('hidden');
+    
+    const title = document.getElementById('action-role-title');
+    const instr = document.getElementById('action-instruction');
+    const grid = document.getElementById('action-grid');
+    const binaryBtns = document.getElementById('binary-vote-buttons');
+    const confirmBtn = document.getElementById('confirm-action-btn');
+    
+    title.innerText = '⚖️ صوّت الآن';
+    title.style.color = '#ffd700';
+    instr.innerHTML = `هل تريد إعدام <b style="color:#ff2e63;">${defendant.name}</b>؟`;
+    
+    grid.classList.add('hidden');
+    confirmBtn.classList.add('hidden');
+    binaryBtns.classList.remove('hidden');
+    
+    // التحقق إذا صوّت اللاعب
+    const myVote = roomData.myConfirmationVotes?.[currentUser.uid];
+    if(myVote !== undefined) {
+        binaryBtns.innerHTML = `
+            <div style="grid-column: 1 / -1; text-align:center; color:#08d9d6; font-size:1.1rem;">
+                ✅ تم تسجيل صوتك
+            </div>
+        `;
+    }
+}
 // دوال مساعدة للعب الأونلاين
 function checkOnlineWin(roomData) {
     const alivePlayers = Object.values(roomData.players).filter(p => p.isAlive);
