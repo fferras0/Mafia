@@ -985,32 +985,11 @@ window.finalizeRolesAndStart = async function() {
 
     roles.sort(() => Math.random() - 0.5);
 
-if (currentRoom && isHost) {
-    try {
-        // تحديث الأدوار لكل لاعب
-        const updatePromises = players.map((p, i) => {
-            p.role = roles[i];
-            return update(ref(realtimeDB, `rooms/${currentRoom}/players/${p.uid}`), {
-                role: roles[i]
-            });
-        });
-        
-        await Promise.all(updatePromises);
-        
-        // تحديث حالة الغرفة
-        await update(ref(realtimeDB, `rooms/${currentRoom}`), {
-            status: 'revealing'
-        });
-        
-        addLog("📢 تم توزيع المهام السرية.");
-    } catch (e) {
-        showModal("خطأ", "فشل في رفع الأدوار: " + e.message, "error");
-    }
-} else {
-        players.forEach((p, i) => p.role = roles[i]);
-        turnIndex = 0;
-        roomTransition(null, '🎭 اختيار المظاهر', () => { prepareAvatarSelection(); });
-    }
+    // وضع أوف لاين
+    players.forEach((p, i) => p.role = roles[i]);
+    turnIndex = 0;
+    roomTransition(null, '🎭 اختيار المظاهر', () => { prepareAvatarSelection(); });
+    addLog("📢 تم توزيع المهام السرية.");
 };
 
     function prepareAvatarSelection() {
@@ -1914,9 +1893,18 @@ function joinLobby(code) {
             }
         }
         
-        // بدء اللعبة عند تغيير الحالة
+        // إذا كانت الحالة "revealing" - عرض شاشة الكشف
+        if (roomData.status === 'revealing') {
+            if (roomListener) roomListener();
+            startRevealingPhase(roomData);
+            return;
+        }
+        
+        // إذا بدأت اللعبة فعلياً
         if (roomData.status === 'playing') {
-            startOnlineGame(roomData);
+            if (roomListener) roomListener();
+            startOnlineGameplay(roomData);
+            return;
         }
     });
 }
@@ -1936,28 +1924,111 @@ window.toggleReady = async function() {
         console.error(error);
     }
 };
-// دالة عرض الدور للاعب (يجب أن تكون خارج joinLobby)
-function showMyRoleOnly(player) {
+// مرحلة الكشف عن الأدوار (Revealing Phase)
+function startRevealingPhase(roomData) {
+    // إخفاء شاشات الغرف وعرض اللعبة
+    showRoomScreen('');
+    authScreen.classList.add('hidden');
+    authScreen.style.display = 'none';
+    gameScreen.classList.remove('hidden');
+    gameScreen.style.display = 'block';
+    
+    const myPlayerData = roomData.players[currentUser.uid];
+    if(!myPlayerData) return;
+    
+    // عرض شاشة الكشف
     showScreen('reveal-screen');
     const card = document.getElementById('role-flip-card');
     card.classList.remove('flipped');
     
-    document.getElementById('reveal-title').innerText = player.name;
-    document.getElementById('reveal-avatar').src = player.avatar || 'https://api.dicebear.com/9.x/adventurer/svg?seed=guest';
-    
-    document.getElementById('role-text').innerText = player.role;
-    document.getElementById('role-text').style.color = getRoleColor(player.role);
+    document.getElementById('reveal-title').innerText = myPlayerData.name;
+    document.getElementById('reveal-avatar').src = myPlayerData.avatar || 'https://api.dicebear.com/9.x/adventurer/svg?seed=' + currentUser.uid;
     
     const container = document.getElementById('reveal-action-container');
     container.innerHTML = `
         <button class="hold-btn btn-green" 
-                onmousedown="startHold(this, event, () => document.getElementById('role-flip-card').classList.add('flipped'))"
-                ontouchstart="startHold(this, event, () => document.getElementById('role-flip-card').classList.add('flipped'))">
+                onmousedown="startHold(this, event, revealMyRoleOnline)"
+                ontouchstart="startHold(this, event, revealMyRoleOnline)"
+                onmouseup="cancelHold(this, event)" 
+                ontouchend="cancelHold(this, event)"
+                onmouseleave="cancelHold(this, event)" 
+                oncontextmenu="return false;">
             <div class="fill-bar"></div>
             <span style="position:relative; z-index:2;">🔓 اضغط مطولاً لرؤية دورك</span>
         </button>
     `;
 }
+
+window.revealMyRoleOnline = async function() {
+    const card = document.getElementById('role-flip-card');
+    
+    if(currentRoom && currentUser) {
+        const playerRef = ref(realtimeDB, `rooms/${currentRoom}/players/${currentUser.uid}`);
+        const snapshot = await get(playerRef);
+        
+        if(snapshot.exists()) {
+            const playerData = snapshot.val();
+            
+            document.getElementById('role-text').innerText = playerData.role;
+            document.getElementById('role-text').style.color = getRoleColor(playerData.role);
+            
+            let desc = "";
+            if (playerData.role === 'مافيا') desc = "الهدف: القضاء على جميع المواطنين.";
+            else if (playerData.role === 'طبيب') desc = "الهدف: حماية الأبرياء من الموت.";
+            else if (playerData.role === 'محقق') desc = "الهدف: كشف هوية المجرمين.";
+            else if (playerData.role === 'قنّاص') desc = "لديك طلقة واحدة. إذا قتلت بريئاً تموت معه!";
+            else if (playerData.role === 'مهرج') desc = "الهدف: خدعهم ليتم إعدامك في التصويت!";
+            else if (playerData.role === 'عمدة') desc = "صوتك في النهار يحسب بصوتين!";
+            else desc = "الهدف: كشف المافيا بالتصويت.";
+            
+            document.getElementById('role-desc').innerText = desc;
+            card.classList.add('flipped');
+            
+            // تحديث حالة الكشف
+            await update(ref(realtimeDB, `rooms/${currentRoom}/waitingForReveals/${currentUser.uid}`), true);
+            
+            const container = document.getElementById('reveal-action-container');
+            container.innerHTML = `
+                <button class="btn-green" onclick="waitingForOtherPlayers()">
+                    ✅ جاهز - بانتظار باقي اللاعبين
+                </button>
+            `;
+            
+            // فحص إذا كشف الجميع
+            checkAllRevealed();
+        }
+    }
+};
+
+async function checkAllRevealed() {
+    if(!isHost || !currentRoom) return;
+    
+    const roomRef = ref(realtimeDB, `rooms/${currentRoom}`);
+    const snapshot = await get(roomRef);
+    
+    if(snapshot.exists()) {
+        const roomData = snapshot.val();
+        const reveals = roomData.waitingForReveals || {};
+        
+        const allRevealed = Object.values(reveals).every(revealed => revealed === true);
+        
+        if(allRevealed) {
+            // بدء اللعبة فعلياً
+            await update(roomRef, {
+                status: 'playing',
+                phase: 'night',
+                dayCount: 1,
+                nightActions: {},
+                dayVotes: {},
+                currentTurnIndex: 0
+            });
+        }
+    }
+}
+
+window.waitingForOtherPlayers = function() {
+    showModal("انتظار", "ستبدأ اللعبة عندما يكشف الجميع أدوارهم...", "info");
+};
     
 window.copyRoomCode = function() {
     const code = document.getElementById('lobby-code').textContent;
@@ -2029,14 +2100,22 @@ window.startGame = async function() {
             
             // توزيع الأدوار على اللاعبين
             const updates = {};
-            Object.keys(playersInRoom).forEach((uid, index) => {
+            const playerUIDs = Object.keys(playersInRoom);
+            playerUIDs.forEach((uid, index) => {
                 updates[`players/${uid}/role`] = roles[index];
                 updates[`players/${uid}/isAlive`] = true;
+                
+                // توليد أفاتار افتراضي
+                const defaultAvatar = `https://api.dicebear.com/9.x/adventurer/svg?seed=${uid}&backgroundColor=b6e3f4&backgroundType=gradientLinear&radius=50&size=96`;
+                updates[`players/${uid}/avatar`] = playersInRoom[uid].avatar || defaultAvatar;
             });
             
-            updates['status'] = 'playing';
-            updates['phase'] = 'night';
-            updates['dayCount'] = 1;
+            updates['status'] = 'revealing';
+            updates['currentTurn'] = 0;
+            updates['waitingForReveals'] = playerUIDs.reduce((acc, uid) => {
+                acc[uid] = false;
+                return acc;
+            }, {});
             
             await update(roomRef, updates);
         }
@@ -2045,75 +2124,249 @@ window.startGame = async function() {
     }
 };
 
-async function startOnlineGame(roomData) {
-    // إخفاء شاشة الصالة
+// بدء اللعب الفعلي أونلاين
+let onlineGameListener = null;
+
+async function startOnlineGameplay(roomData) {
+    // إخفاء شاشات الغرف
     showRoomScreen('');
-    
-    const myPlayerData = roomData.players[currentUser.uid];
-    if(!myPlayerData) return;
-    
-    // إخفاء شاشات الغرف وعرض اللعبة
     authScreen.classList.add('hidden');
     authScreen.style.display = 'none';
     gameScreen.classList.remove('hidden');
     gameScreen.style.display = 'block';
     
-    // عرض الدور للاعب
-    showScreen('reveal-screen');
-    const card = document.getElementById('role-flip-card');
-    card.classList.remove('flipped');
+    // الاستماع لتحديثات اللعبة
+    if(onlineGameListener) onlineGameListener();
     
-    document.getElementById('reveal-title').innerText = myPlayerData.name;
-    document.getElementById('reveal-avatar').src = myPlayerData.avatar || 'https://api.dicebear.com/9.x/adventurer/svg?seed=' + currentUser.uid;
+    const roomRef = ref(realtimeDB, `rooms/${currentRoom}`);
+    onlineGameListener = onValue(roomRef, (snapshot) => {
+        if(!snapshot.exists()) return;
+        
+        const data = snapshot.val();
+        
+        // تحديث البيئة حسب المرحلة
+        if(data.phase === 'night') {
+            updateEnvironment(true);
+        } else {
+            updateEnvironment(false);
+        }
+        
+        // عرض شاشة الدوران
+        showScreen('rotation-screen');
+        
+        document.getElementById('phase-title').innerText = 
+            data.phase === 'night' ? `🌑 الليل ${data.dayCount}` : `☀️ النهار ${data.dayCount}`;
+        
+        const myData = data.players[currentUser.uid];
+        if(!myData) return;
+        
+        // إذا كان دوري
+        const playerUIDs = Object.keys(data.players);
+        const currentPlayerUID = playerUIDs[data.currentTurnIndex];
+        
+        if(currentPlayerUID === currentUser.uid) {
+            // دوري الآن
+            showMyTurn(data, myData);
+        } else {
+            // انتظار دوري
+            const currentPlayerData = data.players[currentPlayerUID];
+            showWaitingScreen(currentPlayerData);
+        }
+    });
+}
+
+function showWaitingScreen(currentPlayerData) {
+    document.getElementById('turn-wait-view').classList.remove('hidden');
+    document.getElementById('turn-action-view').classList.add('hidden');
     
-    const container = document.getElementById('reveal-action-container');
-    container.innerHTML = `
-        <button class="hold-btn btn-green" 
-                onmousedown="startHold(this, event, revealMyRole)"
-                ontouchstart="startHold(this, event, revealMyRole)">
-            <div class="fill-bar"></div>
-            <span style="position:relative; z-index:2;">🔓 اضغط مطولاً لرؤية دورك</span>
-        </button>
-    `;
+    document.getElementById('turn-player-name').innerText = currentPlayerData.name;
+    document.getElementById('turn-player-avatar').src = currentPlayerData.avatar;
+}
+
+function showMyTurn(roomData, myData) {
+    document.getElementById('turn-wait-view').classList.add('hidden');
+    document.getElementById('turn-action-view').classList.remove('hidden');
+    
+    const title = document.getElementById('action-role-title');
+    const instr = document.getElementById('action-instruction');
+    const btn = document.getElementById('confirm-action-btn');
+    const grid = document.getElementById('action-grid');
+    
+    title.style.color = getRoleColor(myData.role);
+    
+    if(roomData.phase === 'night') {
+        if(myData.role === 'مافيا') {
+            title.innerText = "أنت مافيا 😈";
+            instr.innerText = "اختر الضحية..";
+            btn.className = "btn-red";
+            renderOnlineGrid(roomData);
+        } else if(myData.role === 'طبيب') {
+            title.innerText = "أنت طبيب 🩺";
+            instr.innerText = "اختر من تنقذ.";
+            btn.className = "btn-green";
+            renderOnlineGrid(roomData);
+        } else if(myData.role === 'محقق') {
+            title.innerText = "أنت محقق 🕵️‍♂️";
+            instr.innerText = "اختر مشتبهاً به.";
+            btn.className = "btn-outline";
+            renderOnlineGrid(roomData);
+        } else {
+            title.innerText = "أنت مواطن 😴";
+            instr.innerText = "تظاهر بأنك تلعب...";
+            btn.className = "btn-outline";
+            grid.innerHTML = '<p style="text-align:center; color:#777;">ليس لديك دور في الليل</p>';
+        }
+    } else if(roomData.phase === 'day') {
+        title.innerText = "🗳️ التصويت";
+        if(myData.role === 'عمدة') instr.innerText = "أنت العمدة! صوتك x2.";
+        else instr.innerText = "من تشك فيه؟";
+        btn.className = "btn-red";
+        renderOnlineGrid(roomData);
+    }
+    
+    // زر التأكيد
+    btn.onclick = () => confirmOnlineAction(roomData, myData);
+}
+
+function renderOnlineGrid(roomData) {
+    const grid = document.getElementById('action-grid');
+    grid.innerHTML = '';
+    
+    Object.entries(roomData.players).forEach(([uid, player]) => {
+        if(!player.isAlive) return;
+        
+        const card = document.createElement('div');
+        card.className = `player-card ${selectedPlayerId === uid ? 'selected' : ''}`;
+        card.innerHTML = `
+            <img src="${player.avatar}" alt="avatar">
+            <div style="font-weight:bold;">${player.name}</div>
+        `;
+        
+        card.onclick = () => {
+            selectedPlayerId = uid;
+            renderOnlineGrid(roomData);
+        };
+        
+        grid.appendChild(card);
+    });
+}
+
+async function confirmOnlineAction(roomData, myData) {
+    if(!selectedPlayerId && myData.role !== 'مواطن') {
+        showModal("تنبيه", "يجب اختيار لاعب!", "error");
+        return;
+    }
+    
+    const roomRef = ref(realtimeDB, `rooms/${currentRoom}`);
+    
+    if(roomData.phase === 'night') {
+        if(myData.role === 'مافيا') {
+            await update(ref(realtimeDB, `rooms/${currentRoom}/nightActions`), {
+                mafiaTarget: selectedPlayerId
+            });
+        } else if(myData.role === 'طبيب') {
+            await update(ref(realtimeDB, `rooms/${currentRoom}/nightActions`), {
+                doctorTarget: selectedPlayerId
+            });
+        } else if(myData.role === 'محقق') {
+            const targetData = roomData.players[selectedPlayerId];
+            const isMafia = targetData.role === 'مافيا';
+            showModal("ملف التحقيق", 
+                `اللاعب <b>${targetData.name}</b> هو: ${isMafia ? '<span style="color:red">مافيا 😈</span>' : '<span style="color:green">بريء ✅</span>'}`, 
+                "info");
+        }
+    } else if(roomData.phase === 'day') {
+        const voteWeight = myData.role === 'عمدة' ? 2 : 1;
+        await update(ref(realtimeDB, `rooms/${currentRoom}/dayVotes/${selectedPlayerId}`), voteWeight);
+    }
+    
+    // الانتقال للاعب التالي
+    if(isHost) {
+        const playerUIDs = Object.keys(roomData.players);
+        let nextIndex = roomData.currentTurnIndex + 1;
+        
+        // تخطي الموتى
+        while(nextIndex < playerUIDs.length && !roomData.players[playerUIDs[nextIndex]].isAlive) {
+            nextIndex++;
+        }
+        
+        if(nextIndex >= playerUIDs.length) {
+            // انتهت الجولة
+            await finishOnlinePhase(roomData);
+        } else {
+            await update(roomRef, { currentTurnIndex: nextIndex });
+        }
+    }
+    
+    selectedPlayerId = null;
+}
+
+async function finishOnlinePhase(roomData) {
+    if(!isHost) return;
+    
+    const roomRef = ref(realtimeDB, `rooms/${currentRoom}`);
+    
+    if(roomData.phase === 'night') {
+        // معالجة الليل
+        const actions = roomData.nightActions || {};
+        const victim = actions.mafiaTarget;
+        const saved = actions.doctorTarget;
+        
+        if(victim && victim !== saved) {
+            await update(ref(realtimeDB, `rooms/${currentRoom}/players/${victim}`), {
+                isAlive: false
+            });
+        }
+        
+        // بدء النهار
+        await update(roomRef, {
+            phase: 'day',
+            currentTurnIndex: 0,
+            nightActions: {},
+            dayVotes: {}
+        });
+    } else if(roomData.phase === 'day') {
+        // معالجة التصويت
+        const votes = roomData.dayVotes || {};
+        let maxVotes = 0;
+        let topVoted = null;
+        
+        Object.entries(votes).forEach(([uid, count]) => {
+            if(count > maxVotes) {
+                maxVotes = count;
+                topVoted = uid;
+            }
+        });
+        
+        if(topVoted) {
+            await update(ref(realtimeDB, `rooms/${currentRoom}/players/${topVoted}`), {
+                isAlive: false
+            });
+        }
+        
+        // بدء ليل جديد
+        await update(roomRef, {
+            phase: 'night',
+            dayCount: roomData.dayCount + 1,
+            currentTurnIndex: 0,
+            nightActions: {},
+            dayVotes: {}
+        });
+    }
+}
+
+async function startOnlineGame(roomData) {
+    // هذه الدالة القديمة - استبدلناها بـ startRevealingPhase
+    startRevealingPhase(roomData);
 }
 
 window.revealMyRole = function() {
-    const card = document.getElementById('role-flip-card');
-    
-    if(currentRoom && currentUser) {
-        const playerRef = ref(realtimeDB, `rooms/${currentRoom}/players/${currentUser.uid}`);
-        get(playerRef).then(snapshot => {
-            if(snapshot.exists()) {
-                const playerData = snapshot.val();
-                
-                document.getElementById('role-text').innerText = playerData.role;
-                document.getElementById('role-text').style.color = getRoleColor(playerData.role);
-                
-                let desc = "";
-                if (playerData.role === 'مافيا') desc = "الهدف: القضاء على جميع المواطنين.";
-                else if (playerData.role === 'طبيب') desc = "الهدف: حماية الأبرياء من الموت.";
-                else if (playerData.role === 'محقق') desc = "الهدف: كشف هوية المجرمين.";
-                else if (playerData.role === 'قنّاص') desc = "لديك طلقة واحدة. إذا قتلت بريئاً تموت معه!";
-                else if (playerData.role === 'مهرج') desc = "الهدف: خدعهم ليتم إعدامك في التصويت!";
-                else if (playerData.role === 'عمدة') desc = "صوتك في النهار يحسب بصوتين!";
-                else desc = "الهدف: كشف المافيا بالتصويت.";
-                
-                document.getElementById('role-desc').innerText = desc;
-                card.classList.add('flipped');
-                
-                const container = document.getElementById('reveal-action-container');
-                container.innerHTML = `
-                    <button class="btn-outline" onclick="waitForGameStart()">
-                        ✅ جاهز - بانتظار باقي اللاعبين
-                    </button>
-                `;
-            }
-        });
-    }
+    // الدالة القديمة - نقلناها لـ revealMyRoleOnline
+    revealMyRoleOnline();
 };
 
 window.waitForGameStart = function() {
-    showModal("جاهز", "ستبدأ اللعبة قريباً... انتظر باقي اللاعبين", "success");
+    waitingForOtherPlayers();
 };
 window.playOffline = function() {
     // 1. إخفاء شاشة اختيار الغرفة أولاً
