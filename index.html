@@ -820,16 +820,15 @@
         { id: 'clear', title: '☀️ سماء صافية', desc: 'يوم هادئ بدون أحداث غريبة.' }
     ];
 
-    function renderAllEmojis(scope) {
-        if (typeof twemoji === 'undefined') return;
-        // Force SVG parsing for all emojis
-        twemoji.parse(scope || document.body, { 
-            folder: 'svg', 
-            ext: '.svg', 
-            base: 'https://cdn.jsdelivr.net/gh/twitter/twemoji@14.0.2/assets/', 
-            className: 'emoji-svg' 
-        });
-    }
+ function renderAllEmojis(scope) {
+    if (typeof twemoji === 'undefined') return;
+    twemoji.parse(scope || document.body, { 
+        folder: 'svg', 
+        ext: '.svg', 
+        base: 'https://cdnjs.cloudflare.com/ajax/libs/twemoji/14.0.2/assets/', 
+        className: 'emoji-svg' 
+    });
+}
 
     window.onload = () => {
         try { savedAvatars = JSON.parse(localStorage.getItem('mafiaAvatars') || '{}'); } catch(e) { savedAvatars = {}; }
@@ -1526,8 +1525,7 @@
     const app = initializeApp(firebaseConfig);
     const auth = getAuth(app);
     const db = getFirestore(app);
-    const realtimeDB = getDatabase(app); // ✅ الآن سيعمل بدون أخطاء
-
+const realtimeDB = getDatabase(app, "https://mafia-e9c1b-default-rtdb.europe-west1.firebasedatabase.app");
     const APP_ID = "mafia-3d-ultimate";
     
     const authScreen = document.getElementById('auth-container');
