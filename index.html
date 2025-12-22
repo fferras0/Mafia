@@ -2384,6 +2384,35 @@ function showWaitingForReveal(revealPlayer) {
 }
 
 window.revealMyRoleOnline = async function() {
+    const myPlayerData = currentRoom ? 
+        (await get(ref(realtimeDB, `rooms/${currentRoom}/players/${currentUser.uid}`))).val() 
+        : null;
+    
+    if(!myPlayerData) return;
+    
+    const card = document.getElementById('role-flip-card');
+    const roleText = document.getElementById('role-text');
+    const roleDesc = document.getElementById('role-desc');
+    
+    roleText.innerText = myPlayerData.role;
+    roleText.style.color = getRoleColor(myPlayerData.role);
+    
+    let desc = "";
+    if (myPlayerData.role === 'مافيا') desc = "الهدف: القضاء على جميع المواطنين.";
+    else if (myPlayerData.role === 'طبيب') desc = "الهدف: حماية الأبرياء من الموت.";
+    else if (myPlayerData.role === 'محقق') desc = "الهدف: كشف هوية المجرمين.";
+    else if (myPlayerData.role === 'قنّاص') desc = "لديك طلقة واحدة. إذا قتلت بريئاً تموت معه!";
+    else if (myPlayerData.role === 'مهرج') desc = "الهدف: خدعهم ليتم إعدامك في التصويت!";
+    else if (myPlayerData.role === 'عمدة') desc = "صوتك في النهار يحسب بصوتين!";
+    else desc = "الهدف: كشف المافيا بالتصويت.";
+    
+    roleDesc.innerText = desc;
+    card.classList.add('flipped');
+    
+    // تغيير الزر
+    const container = document.getElementById('reveal-action-container');
+    container.innerHTML = `<button class="btn-outline" onclick="confirmRevealAndNext()">التالي ➡️</button>`;
+};
 
 window.confirmRevealAndNext = async function() {
     if(!currentRoom) return;
@@ -2398,7 +2427,6 @@ window.confirmRevealAndNext = async function() {
         `;
         return;
     }
-}
     
     // المضيف ينقل للاعب التالي
     try {
@@ -2424,7 +2452,6 @@ window.confirmRevealAndNext = async function() {
         console.error('Error in confirmRevealAndNext:', error);
     }
 };
-
 async function startGameCountdown() {
     if(!isHost) return;
     
