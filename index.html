@@ -2263,6 +2263,9 @@ window.toggleReady = async function() {
     }
 };
 // مرحلة الكشف عن الأدوار (Revealing Phase)
+// مرحلة الكشف عن الأدوار (Revealing Phase) - نظام الدور بدور مثل الأوفلاين
+let onlineRevealListener = null;
+
 function startRevealingPhase(roomData) {
     // إخفاء شاشات الغرف وعرض اللعبة
     showRoomScreen('');
@@ -2271,10 +2274,75 @@ function startRevealingPhase(roomData) {
     gameScreen.classList.remove('hidden');
     gameScreen.style.display = 'block';
     
+    // إعداد قائمة اللاعبين
+    const playersArray = Object.keys(roomData.players);
+    const currentRevealIndex = roomData.currentRevealIndex || 0;
+    const currentRevealUID = playersArray[currentRevealIndex];
+    
+    // الاستماع لتغييرات الكشف
+    if(onlineRevealListener) onlineRevealListener();
+    
+    const roomRef = ref(realtimeDB, `rooms/${currentRoom}`);
+    onlineRevealListener = onValue(roomRef, (snapshot) => {
+        if(!snapshot.exists()) return;
+        
+        const data = snapshot.val();
+        
+        // عرض العداد التنازلي إذا كان نشطاً
+        if(data.countdownActive) {
+            showCountdownScreen(data.countdownToStart || 3);
+            return;
+        }
+        
+        if(data.status === 'playing') {
+            // انتهى الكشف - بدء اللعب
+            if(onlineRevealListener) onlineRevealListener();
+            startOnlineGameplay(data);
+            return;
+        }
+        
+        if(data.status !== 'revealing') return;
+        
+        const playersArr = Object.keys(data.players);
+        const revealIndex = data.currentRevealIndex || 0;
+        const revealUID = playersArr[revealIndex];
+        
+        if(revealUID === currentUser.uid) {
+            // دوري أنا
+            showMyRevealScreen(data);
+        } else {
+            // دور لاعب آخر
+            const revealPlayer = data.players[revealUID];
+            showWaitingForReveal(revealPlayer);
+        }
+    });
+}
+
+function showCountdownScreen(countdown) {
+    showScreen('results-screen');
+    document.getElementById('results-title').innerText = '🚀 جاري البدء';
+    document.getElementById('results-text').innerHTML = `
+        <div style="text-align:center; padding:40px 20px;">
+            <div style="font-size:5rem; color:#ffd700; margin-bottom:20px; animation: pulse 1s infinite;">
+                ${countdown}
+            </div>
+            <p style="font-size:1.2rem; color:#08d9d6;">⚡ اللعبة ستبدأ خلال ثوانٍ...</p>
+        </div>
+        <style>
+            @keyframes pulse {
+                0%, 100% { transform: scale(1); opacity: 1; }
+                50% { transform: scale(1.1); opacity: 0.8; }
+            }
+        </style>
+    `;
+    document.getElementById('default-next-btn').style.display = 'none';
+    document.getElementById('custom-result-buttons').innerHTML = '';
+}
+
+function showMyRevealScreen(roomData) {
     const myPlayerData = roomData.players[currentUser.uid];
     if(!myPlayerData) return;
     
-    // عرض شاشة الكشف
     showScreen('reveal-screen');
     const card = document.getElementById('role-flip-card');
     card.classList.remove('flipped');
@@ -2292,9 +2360,31 @@ function startRevealingPhase(roomData) {
                 onmouseleave="cancelHold(this, event)" 
                 oncontextmenu="return false;">
             <div class="fill-bar"></div>
-            <span style="position:relative; z-index:2;">🔓 اضغط مطولاً لرؤية دورك</span>
+            <span style="position:relative; z-index:2;">🔓 اضغط مطولاً أنا ${myPlayerData.name}</span>
         </button>
     `;
+}
+
+function showWaitingForReveal(revealPlayer) {
+    showScreen('rotation-screen');
+    
+    document.getElementById('phase-title').innerText = '🎭 كشف الأدوار';
+    document.getElementById('event-banner').style.display = 'none';
+    document.getElementById('vote-timer-bar').classList.add('hidden');
+    
+    document.getElementById('turn-wait-view').classList.remove('hidden');
+    document.getElementById('turn-action-view').classList.add('hidden');
+    
+    document.getElementById('turn-player-name').innerText = revealPlayer.name;
+    document.getElementById('turn-player-avatar').src = revealPlayer.avatar;
+    
+    const waitText = document.querySelector('#turn-wait-view p:last-of-type');
+    if(waitText) waitText.textContent = 'العملية سرية، لا تنظر للشاشة.';
+    
+    // إخفاء زر الضغط المطول
+    const holdBtn = document.getElementById('hold-to-reveal-btn');
+    if(holdBtn) holdBtn.style.display = 'none';
+}
     
     // بدء الاستماع لحالة الكشف للمضيف
     if(isHost) {
@@ -2308,7 +2398,6 @@ function startRevealingPhase(roomData) {
             }
         });
     }
-}
 window.revealMyRoleOnline = async function() {
     const card = document.getElementById('role-flip-card');
     
@@ -2336,111 +2425,80 @@ window.revealMyRoleOnline = async function() {
             
             const container = document.getElementById('reveal-action-container');
             container.innerHTML = `
-                <button class="btn-green" onclick="markPlayerReady()">
-                    ✅ أنا جاهز
+                <button class="btn-outline" onclick="confirmRevealAndNext()">
+                    التالي ➡️
                 </button>
             `;
         }
     }
 };
-window.markPlayerReady = async function() {
-    if(!currentRoom || !currentUser) return;
+
+window.confirmRevealAndNext = async function() {
+    if(!currentRoom) return;
     
-    try {
-        // ✅ استخدم set بدلاً من update للقيم البسيطة
-        await set(ref(realtimeDB, `rooms/${currentRoom}/waitingForReveals/${currentUser.uid}`), true);
-        
-        showModal("تم التأكيد", "تم تسجيل جاهزيتك. انتظر باقي اللاعبين...", "success");
-        
+    if(!isHost) {
+        // اللاعب العادي ينتظر
         const container = document.getElementById('reveal-action-container');
         container.innerHTML = `
             <button class="btn-outline" disabled>
-                ⏳ بانتظار باقي اللاعبين...
+                ⏳ انتظر اللاعب التالي...
             </button>
         `;
+        return;
+    }
+    
+    // المضيف ينقل للاعب التالي
+    try {
+        const roomRef = ref(realtimeDB, `rooms/${currentRoom}`);
+        const snapshot = await get(roomRef);
         
-        listenForGameStart();
-        
+        if(snapshot.exists()) {
+            const roomData = snapshot.val();
+            const playersArray = Object.keys(roomData.players);
+            const nextIndex = (roomData.currentRevealIndex || 0) + 1;
+            
+            if(nextIndex >= playersArray.length) {
+                // انتهى الكشف - مؤقت 3 ثواني ثم بدء اللعبة
+                await startGameCountdown();
+            } else {
+                // الانتقال للاعب التالي
+                await update(roomRef, {
+                    currentRevealIndex: nextIndex
+                });
+            }
+        }
     } catch(error) {
-        showModal("خطأ", "فشل في تسجيل الجاهزية: " + error.message, "error");
+        console.error('Error in confirmRevealAndNext:', error);
     }
 };
 
-function listenForGameStart() {
-    if(!currentRoom) return;
+async function startGameCountdown() {
+    if(!isHost) return;
     
     const roomRef = ref(realtimeDB, `rooms/${currentRoom}`);
-    const unsubscribe = onValue(roomRef, (snapshot) => {
-        if(snapshot.exists()) {
-            const roomData = snapshot.val();
-            
-            // إذا تغيرت الحالة إلى playing
-            if(roomData.status === 'playing') {
-                unsubscribe(); // إلغاء الاستماع
-                startOnlineGameplay(roomData);
-            }
-        }
+    
+    // عرض مؤقت للجميع
+    await update(roomRef, { 
+        countdownToStart: 3,
+        countdownActive: true
     });
-}
-
-async function checkAllRevealed() {
-    if(!isHost || !currentRoom) return;
     
-    const roomRef = ref(realtimeDB, `rooms/${currentRoom}`);
-    const snapshot = await get(roomRef);
-    
-    if(snapshot.exists()) {
-        const roomData = snapshot.val();
-        const reveals = roomData.waitingForReveals || {};
-        const playersArray = Object.keys(roomData.players || {});
-        
-        const allRevealed = playersArray.every(uid => reveals[uid] === true);
-        
-        if(allRevealed && !roomData.autoGameStartScheduled) {
-            // ✅ تفعيل البدء التلقائي
-            await update(roomRef, { autoGameStartScheduled: true });
-            
-            // عرض العداد للمضيف
-            if(isHost) {
-                const container = document.getElementById('reveal-action-container');
-                let countdown = 3;
-                
-                container.innerHTML = `
-                    <div style="text-align:center; color:#ffd700; font-size:1.3rem; margin-top:15px; font-weight:bold;">
-                        🚀 بدء اللعبة خلال <span id="reveal-countdown" style="color:#ff2e63; font-size:1.8rem;">${countdown}</span> ثانية...
-                    </div>
-                `;
-                
-                const countdownInterval = setInterval(() => {
-                    countdown--;
-                    const countdownEl = document.getElementById('reveal-countdown');
-                    if(countdownEl && countdown > 0) {
-                        countdownEl.textContent = countdown;
-                    } else {
-                        clearInterval(countdownInterval);
-                        if(countdownEl) {
-                            countdownEl.parentElement.innerHTML = '⚡ جاري البدء...';
-                        }
-                    }
-                }, 1000);
-            }
-            
-            // بدء اللعبة بعد 3 ثواني
-            setTimeout(async () => {
-                const checkSnapshot = await get(roomRef);
-                if(checkSnapshot.exists()) {
-                    const checkData = checkSnapshot.val();
-                    const stillAllReady = playersArray.every(uid => 
-                        checkData.waitingForReveals?.[uid] === true
-                    );
-                    
-                    if(stillAllReady && checkData.status === 'revealing' && isHost) {
-                        window.startGameplayAsHost();
-                    }
-                }
-            }, 3000);
-        }
+    // بدء العداد التنازلي
+    for(let i = 3; i > 0; i--) {
+        await update(roomRef, { countdownToStart: i });
+        await new Promise(resolve => setTimeout(resolve, 1000));
     }
+    
+    // بدء اللعبة
+    await update(roomRef, {
+        status: 'playing',
+        phase: 'night',
+        dayCount: 1,
+        nightActions: {},
+        dayVotes: {},
+        currentTurnIndex: 0,
+        countdownActive: false
+    });
 }
 
 window.startGameplayAsHost = async function() {
@@ -2555,13 +2613,12 @@ window.startGame = async function() {
             });
             
             updates['status'] = 'revealing';
+            updates['currentRevealIndex'] = 0;
             updates['currentTurn'] = 0;
-            updates['eventsEnabled'] = false; // يمكن جعلها true إذا أردت تفعيل الأحداث
+            updates['eventsEnabled'] = false;
             updates['sniperBullets'] = sniperBullets;
-            updates['waitingForReveals'] = playerUIDs.reduce((acc, uid) => {
-                acc[uid] = false;
-                return acc;
-            }, {});
+            updates['countdownActive'] = false;
+            updates['countdownToStart'] = 3;
             
             await update(roomRef, updates);
         }
