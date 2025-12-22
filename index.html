@@ -2262,7 +2262,6 @@ window.toggleReady = async function() {
         console.error(error);
     }
 };
-// مرحلة الكشف عن الأدوار (Revealing Phase)
 // مرحلة الكشف عن الأدوار (Revealing Phase) - نظام الدور بدور مثل الأوفلاين
 let onlineRevealListener = null;
 
@@ -2276,8 +2275,6 @@ function startRevealingPhase(roomData) {
     
     // إعداد قائمة اللاعبين
     const playersArray = Object.keys(roomData.players);
-    const currentRevealIndex = roomData.currentRevealIndex || 0;
-    const currentRevealUID = playersArray[currentRevealIndex];
     
     // الاستماع لتغييرات الكشف
     if(onlineRevealListener) onlineRevealListener();
@@ -2385,53 +2382,8 @@ function showWaitingForReveal(revealPlayer) {
     const holdBtn = document.getElementById('hold-to-reveal-btn');
     if(holdBtn) holdBtn.style.display = 'none';
 }
-    
-    // بدء الاستماع لحالة الكشف للمضيف
-    if(isHost) {
-        const roomRef = ref(realtimeDB, `rooms/${currentRoom}`);
-        onValue(roomRef, (snapshot) => {
-            if(snapshot.exists()) {
-                const data = snapshot.val();
-                if(data.status === 'revealing') {
-                    checkAllRevealed();
-                }
-            }
-        });
-    }
+
 window.revealMyRoleOnline = async function() {
-    const card = document.getElementById('role-flip-card');
-    
-    if(currentRoom && currentUser) {
-        const playerRef = ref(realtimeDB, `rooms/${currentRoom}/players/${currentUser.uid}`);
-        const snapshot = await get(playerRef);
-        
-        if(snapshot.exists()) {
-            const playerData = snapshot.val();
-            
-            document.getElementById('role-text').innerText = playerData.role;
-            document.getElementById('role-text').style.color = getRoleColor(playerData.role);
-            
-            let desc = "";
-            if (playerData.role === 'مافيا') desc = "الهدف: القضاء على جميع المواطنين.";
-            else if (playerData.role === 'طبيب') desc = "الهدف: حماية الأبرياء من الموت.";
-            else if (playerData.role === 'محقق') desc = "الهدف: كشف هوية المجرمين.";
-            else if (playerData.role === 'قنّاص') desc = "لديك طلقة واحدة. إذا قتلت بريئاً تموت معه!";
-            else if (playerData.role === 'مهرج') desc = "الهدف: خدعهم ليتم إعدامك في التصويت!";
-            else if (playerData.role === 'عمدة') desc = "صوتك في النهار يحسب بصوتين!";
-            else desc = "الهدف: كشف المافيا بالتصويت.";
-            
-            document.getElementById('role-desc').innerText = desc;
-            card.classList.add('flipped');
-            
-            const container = document.getElementById('reveal-action-container');
-            container.innerHTML = `
-                <button class="btn-outline" onclick="confirmRevealAndNext()">
-                    التالي ➡️
-                </button>
-            `;
-        }
-    }
-};
 
 window.confirmRevealAndNext = async function() {
     if(!currentRoom) return;
@@ -2446,6 +2398,7 @@ window.confirmRevealAndNext = async function() {
         `;
         return;
     }
+}
     
     // المضيف ينقل للاعب التالي
     try {
