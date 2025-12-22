@@ -1276,43 +1276,57 @@ window.finalizeRolesAndStart = async function() {
     }
 
 window.submitBinaryVote = async function(isYes) {
-    if(!currentRoom || !currentUser) return;
-    
-    try {
-        const roomRef = ref(realtimeDB, `rooms/${currentRoom}`);
-        
-        // تسجيل الصوت
-        await set(ref(realtimeDB, `rooms/${currentRoom}/myConfirmationVotes/${currentUser.uid}`), isYes);
-        
-        const snapshot = await get(roomRef);
-        if(!snapshot.exists()) return;
-        
-        const data = snapshot.val();
-        const votes = data.confirmationVotes || { yes: 0, no: 0 };
-        
-        if(isYes) {
-            votes.yes = (votes.yes || 0) + 1;
-        } else {
-            votes.no = (votes.no || 0) + 1;
-        }
-        
-        await update(roomRef, { confirmationVotes: votes });
-        
-        // التحقق إذا صوّت الجميع
-        if(isHost) {
-            const alivePlayers = Object.entries(data.players).filter(([_, p]) => p.isAlive).map(([uid, _]) => uid);
-            const votedCount = Object.keys(data.myConfirmationVotes || {}).length;
+    // وضع أونلاين
+    if(currentRoom && currentUser) {
+        try {
+            const roomRef = ref(realtimeDB, `rooms/${currentRoom}`);
             
-            if(votedCount >= alivePlayers.length) {
-                // الانتقال للنتيجة
-                setTimeout(() => finishOnlinePhase(data), 1000);
+            // تسجيل الصوت
+            await set(ref(realtimeDB, `rooms/${currentRoom}/myConfirmationVotes/${currentUser.uid}`), isYes);
+            
+            const snapshot = await get(roomRef);
+            if(!snapshot.exists()) return;
+            
+            const data = snapshot.val();
+            const votes = data.confirmationVotes || { yes: 0, no: 0 };
+            
+            if(isYes) {
+                votes.yes = (votes.yes || 0) + 1;
+            } else {
+                votes.no = (votes.no || 0) + 1;
             }
+            
+            await update(roomRef, { confirmationVotes: votes });
+            
+            // التحقق إذا صوّت الجميع
+            if(isHost) {
+                const alivePlayers = Object.entries(data.players).filter(([_, p]) => p.isAlive).map(([uid, _]) => uid);
+                const votedCount = Object.keys(data.myConfirmationVotes || {}).length;
+                
+                if(votedCount >= alivePlayers.length) {
+                    // الانتقال للنتيجة
+                    setTimeout(() => finishOnlinePhase(data), 1000);
+                }
+            }
+            
+        } catch(error) {
+            console.error('Error in submitBinaryVote:', error);
         }
-        
-    } catch(error) {
-        console.error('Error in submitBinaryVote:', error);
+        return;
     }
-};    function startDefenseTimer(duration = 20) {
+    
+    // ✅ وضع أوفلاين
+    if(isYes) {
+        confirmationVotes.yes++;
+    } else {
+        confirmationVotes.no++;
+    }
+    
+    turnIndex++;
+    prepareNextTurn();
+};
+
+        function startDefenseTimer(duration = 20) {
         const ring = document.getElementById('defense-timer-ring');
         const text = document.getElementById('defense-timer-text');
         if (!ring || !text) return;
